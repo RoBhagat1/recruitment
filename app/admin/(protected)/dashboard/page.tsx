@@ -26,6 +26,7 @@ interface DashboardData {
   graders: GraderProgress[]; applications: ApplicationData[];
   scoreFields: string[]; csvHeaders: string[];
   graderInstructions: string | null;
+  hiddenFields: string[];
   unmatchedCoffeeChats: CoffeeChat[];
 }
 
@@ -128,6 +129,20 @@ export default function AdminDashboardPage() {
       setLinkError('Could not link that coffee chat: no connection.');
     }
     await fetchData();
+  };
+
+  // Show or hide a column from graders; takes effect on their next page load
+  const [savingHidden, setSavingHidden] = useState(false);
+  const toggleHidden = async (column: string) => {
+    if (!data) return;
+    const next = data.hiddenFields.includes(column)
+      ? data.hiddenFields.filter((h) => h !== column)
+      : [...data.hiddenFields, column];
+    setSavingHidden(true);
+    setData({ ...data, hiddenFields: next });
+    await save('hidden', '/api/admin/config', 'PATCH', { hiddenFields: next });
+    await fetchData();
+    setSavingHidden(false);
   };
 
   const handleSaveInstructions = async () => {
@@ -278,6 +293,36 @@ export default function AdminDashboardPage() {
           {savingInstructions && <p className="text-xs text-gray-400 mt-1">Saving…</p>}
           {saveError?.key === 'instructions' && <p className="text-xs text-red-700 mt-1">{saveError.message}</p>}
         </Card>
+
+        {/* Columns graders can see */}
+        {data.status !== 'finalized' && (
+          <Card className="p-6">
+            <h2 className="font-semibold text-gray-800 mb-1">What graders see</h2>
+            <p className="text-xs text-gray-500 mb-3">
+              Click a column to hide it from graders (or show it again). Scored columns always show. You still see
+              everything here and in the export.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {data.csvHeaders.filter((h) => !data.scoreFields.includes(h)).map((h) => {
+                const hidden = data.hiddenFields.includes(h);
+                return (
+                  <button
+                    key={h}
+                    type="button"
+                    aria-pressed={!hidden}
+                    disabled={savingHidden}
+                    onClick={() => toggleHidden(h)}
+                    title={h}
+                    className={`max-w-xs truncate rounded-full border px-3 py-1 text-xs cursor-pointer disabled:opacity-60 ${hidden ? 'border-gray-300 text-gray-400 line-through' : 'border-uma-rust text-uma-rust hover:bg-indigo-50'}`}
+                  >
+                    {hidden ? 'Hidden: ' : ''}{h}
+                  </button>
+                );
+              })}
+            </div>
+            {saveError?.key === 'hidden' && <p className="text-xs text-red-700 mt-2">{saveError.message.replace('Click into the box and out again to retry.', 'Try again.')}</p>}
+          </Card>
+        )}
 
         {/* Applications table */}
         <Card className="overflow-hidden">

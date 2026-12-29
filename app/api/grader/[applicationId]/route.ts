@@ -1,6 +1,7 @@
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
+import { withoutHidden } from '@/lib/hiddenFields';
 import { initDb, getDb, getConfig, getCoffeeChats } from '@/lib/db';
 import { getGraderForRequest, getRequestSession, unauthorized, notFound } from '@/lib/auth';
 
@@ -78,11 +79,12 @@ export async function GET(
       applicationId: appId,
       assignmentId,
       rowIndex,
-      fields,
+      // Columns the admin hid never leave the server
+      fields: withoutHidden(fields, config?.hidden_fields ?? []),
       existingScores,
       existingComment,
       graderProgress,
-      csvHeaders: config?.csv_headers ?? [],
+      csvHeaders: (config?.csv_headers ?? []).filter((h) => !(config?.hidden_fields ?? []).includes(h)),
       scoreFields: config?.score_fields ?? [],
       customScoreFields: config?.custom_score_fields ?? [],
       graderInstructions: config?.grader_instructions ?? null,

@@ -125,6 +125,12 @@ async function createSchema(): Promise<void> {
     // Column already exists
   }
   try {
+    // Columns hidden from graders (JSON list)
+    await db.execute(`ALTER TABLE config ADD COLUMN hidden_fields TEXT`);
+  } catch {
+    // Column already exists
+  }
+  try {
     // How many applicants the admin chose to accept at finalize
     await db.execute(`ALTER TABLE config ADD COLUMN top_n INTEGER`);
   } catch {
@@ -179,6 +185,7 @@ export async function getConfig() {
       : null,
     grader_instructions: (row.grader_instructions as string | null) ?? null,
     top_n: row.top_n == null ? null : Number(row.top_n),
+    hidden_fields: row.hidden_fields ? (JSON.parse(row.hidden_fields as string) as string[]) : [],
     created_at: row.created_at as number,
   };
 }

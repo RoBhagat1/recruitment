@@ -141,6 +141,7 @@ export async function GET(req: NextRequest) {
       csvHeaders: config?.csv_headers ?? [],
       normalizationFactors: config?.normalization_factors ?? null,
       topN: config?.top_n ?? null,
+      hiddenFields: config?.hidden_fields ?? [],
       graderInstructions: config?.grader_instructions ?? null,
       unmatchedCoffeeChats: chats.unmatched,
     });
