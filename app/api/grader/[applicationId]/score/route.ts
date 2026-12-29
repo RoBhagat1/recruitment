@@ -35,6 +35,19 @@ export async function POST(
     if (asgn.rows.length === 0) return notFound('Assignment not found');
     const assignmentId = asgn.rows[0].id as number;
 
+    // A grader who declared a conflict of interest can't score it, even if no
+    // one else was free to take it over yet
+    const conflict = await db.execute({
+      sql: `SELECT 1 FROM conflicts WHERE application_id = ? AND grader_id = ?`,
+      args: [appId, grader.id],
+    });
+    if (conflict.rows.length > 0) {
+      return NextResponse.json(
+        { error: 'You declared a conflict of interest with this applicant, so you can\'t score it. An admin will reassign it.' },
+        { status: 409 }
+      );
+    }
+
     const body = await req.json();
     const scores: Record<string, number> = body.scores ?? {};
     const comment: string = typeof body.comment === 'string' ? body.comment.trim() : '';
