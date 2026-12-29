@@ -3,6 +3,7 @@ export const runtime = 'nodejs';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, initDb, isSetupComplete } from '@/lib/db';
 import { parseCsv, type ParsedCsv } from '@/lib/csv';
+import { parseHiddenFields } from '@/lib/hiddenFields';
 import { matchCoffeeChats, detectChatColumns, matchInfoSessions, detectAttendanceColumns } from '@/lib/coffeeChats';
 import { assignGraders } from '@/lib/assignments';
 import { generateToken, generateAdminToken } from '@/lib/tokens';
@@ -110,6 +111,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'At least one scored column must be selected.' }, { status: 400 });
     }
 
+    let hiddenRaw: unknown = undefined;
+    try {
+      const v = formData.get('hiddenFields');
+      if (typeof v === 'string' && v) hiddenRaw = JSON.parse(v);
+    } catch {
+      return NextResponse.json({ error: 'Hidden columns must be valid JSON.' }, { status: 400 });
+    }
+    const hidden = parseHiddenFields(hiddenRaw, parsed.headers, scoreFields);
+    if (!hidden.ok) return NextResponse.json({ error: hidden.error }, { status: 400 });
+
     if (customScoreFieldsRaw) {
       try {
         const parsed = JSON.parse(customScoreFieldsRaw);
@@ -135,9 +146,9 @@ export async function POST(req: NextRequest) {
 
     // Insert config
     await db.execute({
-      sql: `INSERT OR REPLACE INTO config (id, admin_token, status, csv_headers, score_fields, custom_score_fields)
-            VALUES (1, ?, 'setup', ?, ?, ?)`,
-      args: [adminToken, JSON.stringify(parsed.headers), JSON.stringify(scoreFields), JSON.stringify(customScoreFields)],
+      sql: `INSERT OR REPLACE INTO config (id, admin_token, status, csv_headers, score_fields, custom_score_fields, hidden_fields)
+            VALUES (1, ?, 'setup', ?, ?, ?, ?)`,
+      args: [adminToken, JSON.stringify(parsed.headers), JSON.stringify(scoreFields), JSON.stringify(customScoreFields), JSON.stringify(hidden.hidden)],
     });
 
     // Insert applications

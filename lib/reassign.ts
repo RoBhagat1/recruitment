@@ -4,11 +4,12 @@ export type ReassignResult =
   | { ok: true; newGraderId: number; newGraderName: string }
   | { ok: false; status: number; error: string; noReplacement?: boolean };
 
-// Hand a pending assignment to the eligible grader with the fewest
-// assignments: never one already on this application, and never one who
-// declared a conflict of interest with it. The swap is one transaction, so the
+// Hand a pending assignment to another grader: the one the admin picked
+// (toGraderId), or else the eligible grader with the fewest assignments.
+// Never one already on this application, and never one who declared a
+// conflict of interest with it. The swap is one transaction, so the
 // application never loses a grader.
-export async function reassignAssignment(db: Client, assignmentId: number): Promise<ReassignResult> {
+export async function reassignAssignment(db: Client, assignmentId: number, toGraderId?: number): Promise<ReassignResult> {
   const asgnResult = await db.execute({
     sql: `SELECT id, application_id, grader_id, status FROM assignments WHERE id = ?`,
     args: [assignmentId],
@@ -34,9 +35,15 @@ export async function reassignAssignment(db: Client, assignmentId: number): Prom
     GROUP BY g.id
     ORDER BY total ASC, g.id ASC
   `);
+  if (toGraderId !== undefined) {
+    if (!allGraders.rows.some((r) => r.id === toGraderId)) return { ok: false, status: 404, error: 'That grader is not in this round.' };
+    if (toGraderId === fromGraderId || excludedIds.has(toGraderId)) {
+      return { ok: false, status: 409, error: 'That grader is already on this application or has a conflict with it. Pick someone else.' };
+    }
+  }
   const replacement = allGraders.rows.find((r) => {
     const gid = r.id as number;
-    return gid !== fromGraderId && !excludedIds.has(gid);
+    return toGraderId !== undefined ? gid === toGraderId : gid !== fromGraderId && !excludedIds.has(gid);
   });
   if (!replacement) {
     return {
@@ -50,13 +57,18 @@ export async function reassignAssignment(db: Client, assignmentId: number): Prom
 
   const [del] = await db.batch(
     [
-      { sql: `DELETE FROM assignments WHERE id = ? AND status = 'pending'`, args: [assignmentId] },
+      {
+        sql: `DELETE FROM assignments WHERE id = ? AND status = 'pending'
+                AND NOT EXISTS (SELECT 1 FROM conflicts WHERE application_id = ? AND grader_id = ?)
+                AND NOT EXISTS (SELECT 1 FROM assignments WHERE application_id = ? AND grader_id = ?)`,
+        args: [assignmentId, applicationId, newGraderId, applicationId, newGraderId],
+      },
       { sql: `INSERT INTO assignments (application_id, grader_id) SELECT ?, ? WHERE changes() > 0`, args: [applicationId, newGraderId] },
     ],
     'write',
   );
   if (del.rowsAffected === 0) {
-    return { ok: false, status: 409, error: 'That grader just finished this application; refresh the page.' };
+    return { ok: false, status: 409, error: 'Something changed meanwhile (the grader finished it, or the new grader declared a conflict). Refresh and try again.' };
   }
 
   const name = await db.execute({ sql: `SELECT name FROM graders WHERE id = ?`, args: [newGraderId] });

@@ -10,9 +10,13 @@ export async function POST(req: NextRequest) {
     await initDb();
     if (!await validateAdminRequest(req)) return unauthorized();
 
-    const { assignmentId } = await req.json();
+    const { assignmentId, toGraderId } = await req.json();
     if (!assignmentId || typeof assignmentId !== 'number') {
       return NextResponse.json({ error: 'assignmentId is required' }, { status: 400 });
+    }
+    // Optional: who should get it. Left out, it goes to whoever has the fewest.
+    if (toGraderId !== undefined && toGraderId !== null && !Number.isInteger(toGraderId)) {
+      return NextResponse.json({ error: 'toGraderId must be a grader id.' }, { status: 400 });
     }
 
     const db = getDb();
@@ -22,7 +26,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Results are finalized; assignments can no longer change.' }, { status: 409 });
     }
 
-    const result = await reassignAssignment(db, assignmentId);
+    const result = await reassignAssignment(db, assignmentId, toGraderId ?? undefined);
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
     const { newGraderId, newGraderName } = result;
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import Papa from 'papaparse';
+import { parseCsv } from '@/lib/csv';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import StatusBanner from '@/components/StatusBanner';
@@ -18,6 +18,7 @@ export default function SetupPage() {
   const [headers, setHeaders] = useState<string[]>([]);
   const [previewRows, setPreviewRows] = useState<Record<string, string>[]>([]);
   const [scoreFields, setScoreFields] = useState<Set<string>>(new Set());
+  const [hiddenFields, setHiddenFields] = useState<Set<string>>(new Set());
   const [customFields, setCustomFields] = useState<string[]>([]);
   const [graderText, setGraderText] = useState('');
   const [graders, setGraders] = useState<GraderInput[]>([]);
@@ -36,13 +37,22 @@ export default function SetupPage() {
     const reader = new FileReader();
     reader.onload = (e) => {
       const text = e.target?.result as string;
-      const result = Papa.parse<Record<string, string>>(text, { header: true, skipEmptyLines: true });
-      const fields = result.meta.fields ?? [];
+      // Same parser as the server, so column names match exactly (trimmed,
+      // BOM stripped, repeats renamed)
+      let parsed;
+      try {
+        parsed = parseCsv(text);
+      } catch (err) {
+        setError((err as Error).message);
+        return;
+      }
+      const fields = parsed.headers;
       setHeaders(fields);
-      setPreviewRows(result.data.slice(0, 3));
-      setRowCount(result.data.length);
+      setPreviewRows(parsed.rows.slice(0, 3));
+      setRowCount(parsed.rows.length);
       // Default: all fields are scored
       setScoreFields(new Set(fields));
+      setHiddenFields(new Set());
       setStep('configure');
     };
     reader.readAsText(file);
@@ -86,6 +96,7 @@ export default function SetupPage() {
       if (infoFile) fd.append('infoSessions', infoFile);
       fd.append('graders', JSON.stringify(graders));
       fd.append('scoreFields', JSON.stringify(Array.from(scoreFields)));
+      fd.append('hiddenFields', JSON.stringify(Array.from(hiddenFields)));
       const validCustomFields = customFields.map((f) => f.trim()).filter(Boolean);
       if (validCustomFields.length > 0) {
         fd.append('customScoreFields', JSON.stringify(validCustomFields));
@@ -166,31 +177,43 @@ export default function SetupPage() {
           <Card className="p-6">
             <h2 className="text-lg font-semibold mb-1">Configure Columns</h2>
             <p className="text-gray-500 text-sm mb-4">
-              Select which columns graders will score (1–5). Unselected columns are shown as context only.
+              For each column, choose whether graders score it (1–5), see it as context, or don&apos;t see it at all
+              (like phone numbers). Hidden columns still show on your dashboard and in the export.
             </p>
             <div className="mb-4 p-3 bg-blue-50 rounded-lg text-sm text-blue-700">
               {rowCount} application{rowCount !== 1 ? 's' : ''} detected · {headers.length} columns
             </div>
 
             <div className="space-y-2 mb-6">
-              {headers.map((h) => (
-                <label key={h} className="flex items-center gap-3 p-3 rounded-lg border hover:bg-gray-50 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={scoreFields.has(h)}
-                    onChange={(e) => {
-                      const s = new Set(scoreFields);
-                      e.target.checked ? s.add(h) : s.delete(h);
-                      setScoreFields(s);
-                    }}
-                    className="w-4 h-4 rounded text-indigo-600"
-                  />
-                  <span className="font-medium text-gray-800">{h}</span>
-                  <span className={`ml-auto text-xs px-2 py-0.5 rounded-full ${scoreFields.has(h) ? 'bg-indigo-100 text-indigo-700' : 'bg-gray-100 text-gray-500'}`}>
-                    {scoreFields.has(h) ? 'Scored' : 'Context'}
-                  </span>
-                </label>
-              ))}
+              {headers.map((h) => {
+                const mode = scoreFields.has(h) ? 'score' : hiddenFields.has(h) ? 'hide' : 'show';
+                const setMode = (m: 'score' | 'show' | 'hide') => {
+                  const sc = new Set(scoreFields), hd = new Set(hiddenFields);
+                  sc.delete(h); hd.delete(h);
+                  if (m === 'score') sc.add(h);
+                  if (m === 'hide') hd.add(h);
+                  setScoreFields(sc); setHiddenFields(hd);
+                };
+                return (
+                  <div key={h} className="flex items-center gap-3 p-3 rounded-lg border border-gray-200">
+                    <span className={`font-medium min-w-0 break-words ${mode === 'hide' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{h}</span>
+                    <div role="radiogroup" aria-label={`What graders do with ${h}`} className="ml-auto flex shrink-0 rounded-full border border-gray-300 p-0.5 text-xs">
+                      {(['score', 'show', 'hide'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          role="radio"
+                          aria-checked={mode === m}
+                          onClick={() => setMode(m)}
+                          className={`rounded-full px-3 py-1 cursor-pointer ${mode === m ? (m === 'hide' ? 'bg-gray-700 text-white' : 'bg-uma-rust text-white') : 'text-gray-600 hover:text-gray-900'}`}
+                        >
+                          {m === 'score' ? 'Score' : m === 'show' ? 'Show' : 'Hide'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
             {previewRows.length > 0 && (
@@ -288,6 +311,10 @@ export default function SetupPage() {
               <div className="flex justify-between p-3 bg-gray-50 rounded-lg">
                 <span className="text-gray-600">Scored columns</span>
                 <span className="font-semibold">{scoreFields.size} / {headers.length}</span>
+              </div>
+              <div className="flex justify-between p-3 bg-gray-50 rounded-lg">
+                <span className="text-gray-600">Hidden from graders</span>
+                <span className="font-semibold">{hiddenFields.size}</span>
               </div>
               {customFields.filter(Boolean).length > 0 && (
                 <div className="flex justify-between p-3 bg-gray-50 rounded-lg">
