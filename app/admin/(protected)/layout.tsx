@@ -1,13 +1,18 @@
-import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-
-async function getAdminToken() {
-  const cookieStore = await cookies();
-  return cookieStore.get('admin_token')?.value ?? null;
-}
+import { getServerSession, isAdminEmail } from '@/lib/auth';
+import AccountBar from '@/components/AccountBar';
+import NotAllowed from '@/components/NotAllowed';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const token = await getAdminToken();
-  if (!token) redirect('/admin/login');
-  return <>{children}</>;
+  const session = await getServerSession();
+  if (!session) redirect('/login?next=/admin/dashboard');
+  if (!isAdminEmail(session.email)) {
+    return <NotAllowed email={session.email} message="Only UMA admins can open the dashboard." />;
+  }
+  return (
+    <>
+      <AccountBar email={session.email} />
+      {children}
+    </>
+  );
 }

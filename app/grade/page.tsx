@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
@@ -22,20 +22,19 @@ interface GraderData {
 }
 
 export default function GraderHomePage() {
-  const { token } = useParams<{ token: string }>();
   const [data, setData] = useState<GraderData | null>(null);
   const [error, setError] = useState('');
   const router = useRouter();
 
   useEffect(() => {
-    fetch(`/api/grader/${token}`)
+    fetch('/api/grader')
       .then((r) => r.json())
       .then((d) => {
         if (d.error) setError(d.error);
         else setData(d);
       })
       .catch(() => setError('Network error'));
-  }, [token]);
+  }, []);
 
   if (error) return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
@@ -77,7 +76,7 @@ export default function GraderHomePage() {
           ) : (
             <Button
               className="mt-4 w-full"
-              onClick={() => firstPending && router.push(`/grade/${token}/${firstPending.applicationId}`)}
+              onClick={() => firstPending && router.push(`/grade/${firstPending.applicationId}`)}
             >
               {data.progress.completed === 0 ? 'Start Grading' : 'Continue Grading'} →
             </Button>
@@ -98,7 +97,7 @@ export default function GraderHomePage() {
                     <Button
                       variant="ghost"
                       className="text-xs py-1 px-2"
-                      onClick={() => router.push(`/grade/${token}/${a.applicationId}`)}
+                      onClick={() => router.push(`/grade/${a.applicationId}`)}
                     >
                       Grade →
                     </Button>

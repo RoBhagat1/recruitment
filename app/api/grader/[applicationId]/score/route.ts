@@ -2,21 +2,30 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { initDb, getDb, getConfig } from '@/lib/db';
-import { validateGraderToken, notFound } from '@/lib/auth';
+import { getGraderForRequest, getRequestSession, unauthorized, notFound } from '@/lib/auth';
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: Promise<{ token: string; applicationId: string }> }
+  { params }: { params: Promise<{ applicationId: string }> }
 ) {
   try {
     await initDb();
-    const { token, applicationId } = await params;
+    const { applicationId } = await params;
     const appId = parseInt(applicationId, 10);
 
-    const grader = await validateGraderToken(token);
-    if (!grader) return notFound('Grader not found');
+    if (!getRequestSession(req)) return unauthorized();
+    const grader = await getGraderForRequest(req);
+    if (!grader) return notFound('Your Google account is not on the grader list for this round.');
 
     const db = getDb();
+
+    const config = await getConfig();
+    if (config?.status !== 'active') {
+      return NextResponse.json(
+        { error: 'Grading is closed for this round. Your earlier scores are saved.' },
+        { status: 409 }
+      );
+    }
 
     // Verify assignment ownership
     const asgn = await db.execute({
@@ -30,8 +39,8 @@ export async function POST(
     const scores: Record<string, number> = body.scores ?? {};
     const comment: string = typeof body.comment === 'string' ? body.comment.trim() : '';
 
-    const config = await getConfig();
-    const scoreFields = config?.score_fields ?? [];
+    // CSV columns and custom questions are both scored
+    const scoreFields = [...config.score_fields, ...(config.custom_score_fields ?? [])];
 
     // Validate all score fields are present and valid
     for (const field of scoreFields) {
@@ -50,21 +59,22 @@ export async function POST(
       }
     }
 
-    // Upsert scores
-    for (const field of scoreFields) {
-      await db.execute({
-        sql: `INSERT INTO scores (assignment_id, field_name, score) VALUES (?, ?, ?)
-              ON CONFLICT(assignment_id, field_name) DO UPDATE SET score = excluded.score`,
-        args: [assignmentId, field, scores[field]],
-      });
-    }
-
-    // Mark assignment complete and save comment
-    await db.execute({
-      sql: `UPDATE assignments SET status = 'completed', completed_at = strftime('%s','now'), comment = ?
-            WHERE id = ?`,
-      args: [comment || null, assignmentId],
-    });
+    // Save all scores and mark complete in one transaction (all or nothing)
+    await db.batch(
+      [
+        ...scoreFields.map((field) => ({
+          sql: `INSERT INTO scores (assignment_id, field_name, score) VALUES (?, ?, ?)
+                ON CONFLICT(assignment_id, field_name) DO UPDATE SET score = excluded.score`,
+          args: [assignmentId, field, scores[field]],
+        })),
+        {
+          sql: `UPDATE assignments SET status = 'completed', completed_at = strftime('%s','now'), comment = ?
+                WHERE id = ?`,
+          args: [comment ? comment.slice(0, 5000) : null, assignmentId],
+        },
+      ],
+      'write'
+    );
 
     // Find next pending assignment for this grader
     const next = await db.execute({

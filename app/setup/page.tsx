@@ -7,7 +7,6 @@ import Card from '@/components/ui/Card';
 import StatusBanner from '@/components/StatusBanner';
 
 interface GraderInput { name: string; email: string }
-interface GraderLink { name: string; email: string; url: string }
 
 type Step = 'upload' | 'configure' | 'graders' | 'confirm' | 'done';
 
@@ -21,11 +20,9 @@ export default function SetupPage() {
   const [graderText, setGraderText] = useState('');
   const [graders, setGraders] = useState<GraderInput[]>([]);
   const [graderError, setGraderError] = useState('');
-  const [adminPassword, setAdminPassword] = useState('');
-  const [adminPasswordError, setAdminPasswordError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<{ adminToken: string; adminUrl: string; graderLinks: GraderLink[] } | null>(null);
+  const [result, setResult] = useState<{ adminUrl: string; graderUrl: string; graders: GraderInput[] } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [rowCount, setRowCount] = useState(0);
@@ -50,15 +47,6 @@ export default function SetupPage() {
   }, []);
 
   const parseGraders = () => {
-    setAdminPasswordError('');
-    if (!adminPassword.trim()) {
-      setAdminPasswordError('Admin password is required');
-      return;
-    }
-    if (adminPassword.trim().length < 6) {
-      setAdminPasswordError('Password must be at least 6 characters');
-      return;
-    }
     const lines = graderText.trim().split('\n').filter(Boolean);
     const parsed: GraderInput[] = [];
     for (const line of lines) {
@@ -94,7 +82,6 @@ export default function SetupPage() {
       fd.append('csv', csvFile);
       fd.append('graders', JSON.stringify(graders));
       fd.append('scoreFields', JSON.stringify(Array.from(scoreFields)));
-      fd.append('adminPassword', adminPassword.trim());
       const validCustomFields = customFields.map((f) => f.trim()).filter(Boolean);
       if (validCustomFields.length > 0) {
         fd.append('customScoreFields', JSON.stringify(validCustomFields));
@@ -269,7 +256,7 @@ export default function SetupPage() {
         {step === 'graders' && (
           <Card className="p-6">
             <h2 className="text-lg font-semibold mb-1">Add Graders</h2>
-            <p className="text-gray-500 text-sm mb-4">One grader per line: <code className="bg-gray-100 px-1 rounded">Name, email@example.com</code></p>
+            <p className="text-gray-500 text-sm mb-4">One grader per line: <code className="bg-gray-100 px-1 rounded">Name, email@example.com</code>. Use the email of each grader&apos;s Google account (Berkeley emails work): that&apos;s how they sign in.</p>
             <textarea
               value={graderText}
               onChange={(e) => setGraderText(e.target.value)}
@@ -277,19 +264,6 @@ export default function SetupPage() {
               className="w-full h-40 border border-gray-300 rounded-lg p-3 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             {graderError && <p className="text-red-600 text-sm mt-2">{graderError}</p>}
-
-            <div className="mt-5 pt-5 border-t border-gray-100">
-              <label className="block text-sm font-medium text-gray-700 mb-1">Admin password</label>
-              <p className="text-xs text-gray-500 mb-2">You'll use this to sign in to the admin dashboard.</p>
-              <input
-                type="password"
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
-                placeholder="Choose a password (min. 6 characters)"
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              {adminPasswordError && <p className="text-red-600 text-sm mt-1">{adminPasswordError}</p>}
-            </div>
 
             <div className="flex justify-between mt-4">
               <Button variant="secondary" onClick={() => setStep('configure')}>Back</Button>
@@ -347,7 +321,7 @@ export default function SetupPage() {
         {/* Step: Done */}
         {step === 'done' && result && (
           <div className="space-y-4">
-            <StatusBanner message="Setup complete! Share the links below." type="success" />
+            <StatusBanner message="Setup complete! Send graders the grading link below." type="success" />
 
             <Card className="p-6">
               <h2 className="text-lg font-semibold mb-3">Admin Dashboard</h2>
@@ -357,24 +331,25 @@ export default function SetupPage() {
                   {copied === 'admin' ? '✓ Copied' : 'Copy'}
                 </Button>
               </div>
-              <p className="text-xs text-gray-500 mt-2">Sign in with the admin password you set during setup.</p>
+              <p className="text-xs text-gray-500 mt-2">Admins sign in with Google.</p>
             </Card>
 
             <Card className="p-6">
-              <h2 className="text-lg font-semibold mb-3">Grader Links</h2>
-              <div className="space-y-3">
-                {result.graderLinks.map((g) => (
-                  <div key={g.email} className="border rounded-lg p-3">
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <p className="font-medium text-sm">{g.name}</p>
-                        <p className="text-xs text-gray-500">{g.email}</p>
-                      </div>
-                      <Button variant="secondary" className="text-xs py-1 px-2" onClick={() => copy(g.url, g.email)}>
-                        {copied === g.email ? '✓ Copied' : 'Copy link'}
-                      </Button>
-                    </div>
-                    <code className="text-xs text-gray-600 mt-2 block break-all">{g.url}</code>
+              <h2 className="text-lg font-semibold mb-3">Grading Link (same for every grader)</h2>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 text-sm bg-gray-50 border rounded-lg p-3 break-all">{result.graderUrl}</code>
+                <Button variant="secondary" onClick={() => copy(result.graderUrl, 'grader')}>
+                  {copied === 'grader' ? '✓ Copied' : 'Copy'}
+                </Button>
+              </div>
+              <p className="text-xs text-gray-500 mt-2">
+                Each grader signs in with Google using the email below and sees only their assigned applications.
+              </p>
+              <div className="mt-3 space-y-1">
+                {result.graders.map((g) => (
+                  <div key={g.email} className="text-sm text-gray-600 flex gap-2">
+                    <span className="font-medium">{g.name}</span>
+                    <span className="text-gray-400">{g.email}</span>
                   </div>
                 ))}
               </div>
