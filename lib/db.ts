@@ -89,7 +89,19 @@ const SCHEMA_STATEMENTS = [
   )`,
 ];
 
-export async function initDb(): Promise<void> {
+// Create tables and run migrations once per server process. Every API route
+// calls this first; without the cache each request paid ~20 round trips to
+// Turso, several of them ALTERs that fail every time once a column exists.
+let ready: Promise<void> | null = null;
+export function initDb(): Promise<void> {
+  ready ??= createSchema().catch((e) => {
+    ready = null; // try again on the next request
+    throw e;
+  });
+  return ready;
+}
+
+async function createSchema(): Promise<void> {
   const db = getDb();
 
   for (let i = 0; i < SCHEMA_STATEMENTS.length; i++) {

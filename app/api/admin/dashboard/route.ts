@@ -122,7 +122,9 @@ export async function GET(req: NextRequest) {
     const scoreFieldCount = (config?.score_fields ?? []).length + (config?.custom_score_fields ?? []).length;
     const applications = Array.from(appMap.values()).map((app) => {
       const allScores = app.assignments.flatMap((a) => Object.values(a.scores));
-      const expectedScores = scoreFieldCount * 2;
+      // Average once every grader on the application has scored it (usually 2;
+      // fewer if a conflict of interest left nobody to take over)
+      const expectedScores = scoreFieldCount * app.assignments.length;
       const average =
         allScores.length === expectedScores && expectedScores > 0
           ? allScores.reduce((a, b) => a + b, 0) / expectedScores

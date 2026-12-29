@@ -43,13 +43,22 @@ export async function POST(
       args: [appId, grader.id],
     });
     const result = await reassignAssignment(db, asgn.rows[0].id as number);
+    if (!result.ok && result.noReplacement) {
+      // Nobody else is free: take it off this grader's list anyway. The
+      // application keeps its other grader, and the dashboard shows the conflict.
+      await db.execute({
+        sql: `DELETE FROM assignments WHERE id = ? AND status = 'pending'`,
+        args: [asgn.rows[0].id as number],
+      });
+      return NextResponse.json({ success: true, reassigned: false });
+    }
     if (!result.ok) {
       return NextResponse.json(
         { error: `${result.error} Your conflict is recorded; an admin will sort it out.` },
         { status: result.status }
       );
     }
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, reassigned: true });
   } catch (e) {
     console.error(e);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

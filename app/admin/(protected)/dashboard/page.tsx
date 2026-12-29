@@ -243,6 +243,7 @@ export default function AdminDashboardPage() {
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between p-4 border-b border-gray-100">
             <h2 className="font-semibold text-gray-800">Applications ({data.applications.length})</h2>
+            {linkError && <div className="mx-4 flex-1"><StatusBanner message={linkError} type="error" /></div>}
             <div className="flex items-center gap-2 text-sm">
               <span className="text-gray-500">Sort by:</span>
               <button onClick={() => setSortBy('rowIndex')} className={`px-2 py-1 rounded ${sortBy === 'rowIndex' ? 'bg-indigo-100 text-indigo-700' : 'text-gray-500 hover:bg-gray-100'}`}>Row #</button>
@@ -260,6 +261,9 @@ export default function AdminDashboardPage() {
                   <span className="flex-1 text-sm text-gray-700 truncate">
                     {applicantLabel(data.csvHeaders, app.fields, app.rowIndex)}
                   </span>
+                  {app.assignments.length < 2 && (
+                    <Badge label={app.assignments.length === 0 ? 'No graders' : '1 grader'} color="red" />
+                  )}
                   {app.conflicts.length > 0 && (
                     <Badge label={`Conflict: ${app.conflicts.join(', ')}`} color="red" />
                   )}
@@ -384,7 +388,6 @@ export default function AdminDashboardPage() {
                   No application had the same email or name. Most likely these people didn&apos;t apply, but if one did
                   (a nickname, or a different email), link them here.
                 </p>
-                {linkError && <div className="mb-2"><StatusBanner message={linkError} type="error" /></div>}
                 <div className="space-y-2">
                   {list.map((c) => (
                     <div key={c.id} className="flex flex-wrap items-center gap-2">

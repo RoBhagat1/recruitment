@@ -2,7 +2,7 @@ import type { Client } from '@libsql/client';
 
 export type ReassignResult =
   | { ok: true; newGraderId: number; newGraderName: string }
-  | { ok: false; status: number; error: string };
+  | { ok: false; status: number; error: string; noReplacement?: boolean };
 
 // Hand a pending assignment to the eligible grader with the fewest
 // assignments: never one already on this application, and never one who
@@ -43,6 +43,7 @@ export async function reassignAssignment(db: Client, assignmentId: number): Prom
       ok: false,
       status: 409,
       error: 'No other grader can take this application: everyone else is already on it or has a conflict.',
+      noReplacement: true,
     };
   }
   const newGraderId = replacement.id as number;

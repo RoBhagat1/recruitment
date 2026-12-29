@@ -36,6 +36,7 @@ export default function AssignmentsPage() {
   const [data, setData] = useState<AssignmentsData | null>(null);
   const [error, setError] = useState('');
   const [reassigning, setReassigning] = useState<number | null>(null); // assignmentId
+  const [reassignError, setReassignError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const router = useRouter();
 
@@ -64,11 +65,12 @@ export default function AssignmentsPage() {
         body: JSON.stringify({ assignmentId }),
       });
       const json = await res.json();
-      if (!res.ok) { setError(json.error); return; }
+      if (!res.ok) { setReassignError(json.error ?? 'Could not reassign.'); return; }
+      setReassignError('');
       setSuccessMsg(`Reassigned to ${json.newGraderName}`);
       await fetchData();
     } catch {
-      setError('Network error. Please try again.');
+      setReassignError('Network error. Please try again.');
     } finally {
       setReassigning(null);
     }
@@ -102,6 +104,7 @@ export default function AssignmentsPage() {
           <Button variant="secondary" onClick={() => router.push('/admin/dashboard')}>← Dashboard</Button>
         </div>
 
+        {reassignError && <StatusBanner message={reassignError} type="error" />}
         {successMsg && (
           <StatusBanner message={successMsg} type="success" />
         )}
