@@ -64,7 +64,7 @@ export default function GraderHomePage() {
               {data.grader.name[0].toUpperCase()}
             </div>
             <div>
-              <h1 className="text-lg font-semibold text-gray-900">Hi, {data.grader.name}!</h1>
+              <h1 className="text-2xl font-light tracking-tight text-uma-rust">Hi, {data.grader.name}!</h1>
               <p className="text-sm text-gray-500">{data.grader.email}</p>
             </div>
           </div>

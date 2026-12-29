@@ -2,7 +2,8 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, initDb, isSetupComplete } from '@/lib/db';
-import { parseCsv } from '@/lib/csv';
+import { parseCsv, type ParsedCsv } from '@/lib/csv';
+import { matchCoffeeChats, detectChatColumns, matchInfoSessions, detectAttendanceColumns } from '@/lib/coffeeChats';
 import { assignGraders } from '@/lib/assignments';
 import { generateToken, generateAdminToken } from '@/lib/tokens';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
@@ -27,6 +28,8 @@ export async function POST(req: NextRequest) {
     const formData = await req.formData();
     const csvFile = formData.get('csv') as File | null;
     const gradersRaw = formData.get('graders') as string | null;
+    const chatFile = formData.get('coffeeChats') as File | null;
+    const infoFile = formData.get('infoSessions') as File | null;
 
     if (!csvFile) return NextResponse.json({ error: 'CSV file is required.' }, { status: 400 });
     if (!gradersRaw) return NextResponse.json({ error: 'Graders list is required.' }, { status: 400 });
@@ -48,6 +51,16 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Each grader must have a name and email.' }, { status: 400 });
       }
     }
+    // Emails are unique in the graders table; a repeat would fail halfway
+    // through setup, after the old round was already wiped
+    const seenEmails = new Set<string>();
+    for (const g of graderInputs) {
+      const email = g.email.trim().toLowerCase();
+      if (seenEmails.has(email)) {
+        return NextResponse.json({ error: `${email} is listed twice. Each grader needs their own email.` }, { status: 400 });
+      }
+      seenEmails.add(email);
+    }
 
     // Parse CSV
     const csvText = await csvFile.text();
@@ -61,6 +74,26 @@ export async function POST(req: NextRequest) {
       parsed = parseCsv(csvText);
     } catch (e: unknown) {
       return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    }
+
+    // Optional coffee chat notes: validate before anything is written
+    let chatCsv: ParsedCsv | null = null;
+    if (chatFile && chatFile.size > 0) {
+      try {
+        chatCsv = parseCsv(await chatFile.text());
+        detectChatColumns(chatCsv.headers);
+      } catch (e: unknown) {
+        return NextResponse.json({ error: `Coffee chat CSV: ${(e as Error).message}` }, { status: 400 });
+      }
+    }
+    let infoCsv: ParsedCsv | null = null;
+    if (infoFile && infoFile.size > 0) {
+      try {
+        infoCsv = parseCsv(await infoFile.text());
+        detectAttendanceColumns(infoCsv.headers);
+      } catch (e: unknown) {
+        return NextResponse.json({ error: `Info session CSV: ${(e as Error).message}` }, { status: 400 });
+      }
     }
 
     if (scoreFieldsRaw) {
@@ -93,6 +126,8 @@ export async function POST(req: NextRequest) {
     const adminToken = generateAdminToken();
 
     // Clear any stale data from a previous incomplete setup
+    await db.execute(`DELETE FROM coffee_chats`);
+    await db.execute(`DELETE FROM conflicts`);
     await db.execute(`DELETE FROM scores`);
     await db.execute(`DELETE FROM assignments`);
     await db.execute(`DELETE FROM graders`);
@@ -114,6 +149,29 @@ export async function POST(req: NextRequest) {
       });
       appIds.push(Number(result.lastInsertRowid));
     }
+
+    // Insert coffee chats and info session attendance, each linked to the
+    // application it matches (or none, for the admin to link by hand)
+    const appsForMatch = parsed.rows.map((fields, i) => ({ id: appIds[i], fields }));
+    const insertMatched = async (kind: 'coffee_chat' | 'info_session', rows: ReturnType<typeof matchCoffeeChats>) => {
+      if (rows.length > 0) {
+        await db.batch(
+          rows.map((c) => ({
+            sql: `INSERT INTO coffee_chats (kind, application_id, member, chat_date, applicant_name, applicant_email, notes)
+                  VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            args: [kind, c.applicationId, c.member, c.chatDate, c.applicantName, c.applicantEmail, JSON.stringify(c.notes)],
+          })),
+          'write',
+        );
+      }
+      return { total: rows.length, matched: rows.filter((c) => c.applicationId !== null).length };
+    };
+    const coffeeChats = chatCsv
+      ? await insertMatched('coffee_chat', matchCoffeeChats(parsed.headers, appsForMatch, chatCsv.headers, chatCsv.rows))
+      : { total: 0, matched: 0 };
+    const infoSessions = infoCsv
+      ? await insertMatched('info_session', matchInfoSessions(parsed.headers, appsForMatch, infoCsv.headers, infoCsv.rows))
+      : { total: 0, matched: 0 };
 
     // Insert graders
     const graderIds: number[] = [];
@@ -154,6 +212,8 @@ export async function POST(req: NextRequest) {
       graders: graderList,
       applicationCount: parsed.rows.length,
       graderCount: graderInputs.length,
+      coffeeChats,
+      infoSessions,
     });
   } catch (e: unknown) {
     console.error('Setup error:', e);

@@ -62,6 +62,7 @@ Visit [http://localhost:3000](http://localhost:3000) and sign in with Google. Ad
 3. Select which columns are **scored** (1–5) vs **context only** (shown to graders but not scored)
 4. Enter graders: one `Name, email` per line (minimum 2 graders required). Use each grader's **Google account email** (Berkeley emails work): that's how they sign in.
 5. Submit. You get one grading link (`/grade`) to send to every grader.
+6. Optional, on the Confirm step: upload the **coffee chat responses** sheet as CSV (File → Download → CSV). It needs an `Applicant Email` and/or `Applicant (Full) Name` column. Each chat is matched to an application by applicant email (any email column on the application), then by name (ignoring case, accents, nicknames in parentheses and middle names). Graders see the matched chats on the application; chats with no matching application are listed on the dashboard.
 
 ### Grading
 

@@ -70,9 +70,38 @@ const SCHEMA_STATEMENTS = [
     UNIQUE (assignment_id, field_name)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_scores_assignment ON scores(assignment_id)`,
+  `CREATE TABLE IF NOT EXISTS coffee_chats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER REFERENCES applications(id) ON DELETE CASCADE,
+    member TEXT NOT NULL DEFAULT '',
+    chat_date TEXT NOT NULL DEFAULT '',
+    applicant_name TEXT NOT NULL DEFAULT '',
+    applicant_email TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '[]'
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_coffee_chats_application ON coffee_chats(application_id)`,
+  `CREATE TABLE IF NOT EXISTS conflicts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+    grader_id INTEGER NOT NULL REFERENCES graders(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    UNIQUE (application_id, grader_id)
+  )`,
 ];
 
-export async function initDb(): Promise<void> {
+// Create tables and run migrations once per server process. Every API route
+// calls this first; without the cache each request paid ~20 round trips to
+// Turso, several of them ALTERs that fail every time once a column exists.
+let ready: Promise<void> | null = null;
+export function initDb(): Promise<void> {
+  ready ??= createSchema().catch((e) => {
+    ready = null; // try again on the next request
+    throw e;
+  });
+  return ready;
+}
+
+async function createSchema(): Promise<void> {
   const db = getDb();
 
   for (let i = 0; i < SCHEMA_STATEMENTS.length; i++) {
@@ -115,6 +144,12 @@ export async function initDb(): Promise<void> {
   } catch {
     // Column already exists
   }
+  try {
+    // 'coffee_chat' or 'info_session'
+    await db.execute(`ALTER TABLE coffee_chats ADD COLUMN kind TEXT NOT NULL DEFAULT 'coffee_chat'`);
+  } catch {
+    // Column already exists
+  }
 }
 
 // Typed helpers
@@ -144,6 +179,50 @@ export async function getConfig() {
 export async function isSetupComplete(): Promise<boolean> {
   const config = await getConfig();
   return config !== null && config.status !== 'setup';
+}
+
+export interface CoffeeChat {
+  id: number;
+  kind: 'coffee_chat' | 'info_session';
+  member: string;
+  chatDate: string;
+  applicantName: string;
+  applicantEmail: string;
+  notes: { label: string; value: string }[];
+}
+
+function toCoffeeChat(r: Record<string, unknown>): CoffeeChat {
+  return {
+    id: r.id as number,
+    kind: ((r.kind as string) ?? 'coffee_chat') as CoffeeChat['kind'],
+    member: r.member as string,
+    chatDate: r.chat_date as string,
+    applicantName: r.applicant_name as string,
+    applicantEmail: r.applicant_email as string,
+    notes: JSON.parse(r.notes as string),
+  };
+}
+
+export async function getCoffeeChats(applicationId: number): Promise<CoffeeChat[]> {
+  const result = await getDb().execute({
+    sql: `SELECT * FROM coffee_chats WHERE application_id = ? ORDER BY id`,
+    args: [applicationId],
+  });
+  return result.rows.map((r) => toCoffeeChat(r as unknown as Record<string, unknown>));
+}
+
+/** Every coffee chat, grouped by application id; unmatched chats under null. */
+export async function getAllCoffeeChats(): Promise<{ byApplication: Record<number, CoffeeChat[]>; unmatched: CoffeeChat[] }> {
+  const result = await getDb().execute(`SELECT * FROM coffee_chats ORDER BY id`);
+  const byApplication: Record<number, CoffeeChat[]> = {};
+  const unmatched: CoffeeChat[] = [];
+  for (const r of result.rows) {
+    const chat = toCoffeeChat(r as unknown as Record<string, unknown>);
+    const appId = r.application_id as number | null;
+    if (appId === null) unmatched.push(chat);
+    else (byApplication[appId] ??= []).push(chat);
+  }
+  return { byApplication, unmatched };
 }
 
 export type { NormalizationFactor } from '@/lib/normalize';

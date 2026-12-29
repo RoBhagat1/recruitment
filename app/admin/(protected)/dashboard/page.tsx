@@ -1,12 +1,15 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
+import { applicantLabel } from '@/lib/applicantLabel';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import ProgressBar from '@/components/ui/ProgressBar';
 import StatusBanner from '@/components/StatusBanner';
+import { CoffeeChatList } from '@/components/CoffeeChats';
+import type { CoffeeChat } from '@/lib/db';
 
 interface GraderProgress { id: number; name: string; email: string; total: number; completed: number }
 interface AssignmentData { assignmentId: number; graderId: number; graderName: string; status: string; scores: Record<string, number>; total: number | null; comment: string | null }
@@ -15,12 +18,15 @@ interface ApplicationData {
   adminNote: string | null; finalScore: number | null; rank: number | null;
   assignments: AssignmentData[];
   average: number | null;
+  coffeeChats: CoffeeChat[];
+  conflicts: string[];
 }
 interface DashboardData {
   status: string; progress: { total: number; completed: number };
   graders: GraderProgress[]; applications: ApplicationData[];
   scoreFields: string[]; csvHeaders: string[];
   graderInstructions: string | null;
+  unmatchedCoffeeChats: CoffeeChat[];
 }
 
 export default function AdminDashboardPage() {
@@ -38,12 +44,23 @@ export default function AdminDashboardPage() {
   const [savingInstructions, setSavingInstructions] = useState(false);
   const router = useRouter();
 
+  // A failed background refresh shows a banner; it only replaces the page if
+  // nothing has loaded yet (otherwise a Wi-Fi blip wiped the dashboard)
+  const [refreshError, setRefreshError] = useState('');
+  const loaded = useRef(false);
+  const fail = useCallback((message: string) => {
+    if (loaded.current) setRefreshError(message);
+    else setError(message);
+  }, []);
+
   const fetchData = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/dashboard');
       if (res.status === 401) { router.push('/admin/login'); return; }
       const json = await res.json();
-      if (!res.ok) { setError(json.error); return; }
+      if (!res.ok) { fail(json.error ?? 'Failed to load data'); return; }
+      loaded.current = true;
+      setRefreshError('');
       setData(json);
       setInstructions((prev) => prev || (json.graderInstructions ?? ''));
       // Seed local note state from server (only for apps not currently being edited)
@@ -55,9 +72,9 @@ export default function AdminDashboardPage() {
         return next;
       });
     } catch {
-      setError('Failed to load data');
+      fail('Couldn\'t refresh the dashboard. Check your connection; it retries every 30 seconds.');
     }
-  }, [router]);
+  }, [router, fail]);
 
   useEffect(() => {
     fetchData();
@@ -73,23 +90,49 @@ export default function AdminDashboardPage() {
     });
   };
 
+  // Notes and instructions save when the box loses focus; say so if that fails,
+  // so nobody walks away thinking their text was saved
+  const [saveError, setSaveError] = useState<{ key: string; message: string } | null>(null);
+  const save = async (key: string, url: string, method: string, body: unknown) => {
+    try {
+      const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.status === 401) {
+        setSaveError({ key, message: 'Not saved: you were signed out. Copy your text, sign in again, and paste it back.' });
+      } else if (!res.ok) {
+        setSaveError({ key, message: 'Not saved. Click into the box and out again to retry.' });
+      } else {
+        setSaveError((prev) => (prev?.key === key ? null : prev));
+      }
+    } catch {
+      setSaveError({ key, message: 'Not saved: no connection. Click into the box and out again to retry.' });
+    }
+  };
+
   const handleSaveNote = async (appId: number) => {
     setSavingNote(appId);
-    await fetch(`/api/admin/applications/${appId}/note`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ note: notes[appId] ?? '' }),
-    });
+    await save(`note-${appId}`, `/api/admin/applications/${appId}/note`, 'POST', { note: notes[appId] ?? '' });
     setSavingNote(null);
+  };
+
+  const [linkError, setLinkError] = useState('');
+  const handleLinkChat = async (chatId: number, applicationId: number | null) => {
+    setLinkError('');
+    try {
+      const res = await fetch(`/api/admin/coffee-chats/${chatId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ applicationId }),
+      });
+      if (!res.ok) setLinkError((await res.json().catch(() => null))?.error ?? 'Could not link that coffee chat.');
+    } catch {
+      setLinkError('Could not link that coffee chat: no connection.');
+    }
+    await fetchData();
   };
 
   const handleSaveInstructions = async () => {
     setSavingInstructions(true);
-    await fetch('/api/admin/config', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ graderInstructions: instructions }),
-    });
+    await save('instructions', '/api/admin/config', 'PATCH', { graderInstructions: instructions });
     setSavingInstructions(false);
   };
 
@@ -98,21 +141,28 @@ export default function AdminDashboardPage() {
     if (!n || n < 1) { setFinalizeError('Enter a valid number'); return; }
     setFinalizing(true);
     setFinalizeError('');
-    const res = await fetch('/api/admin/finalize', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topN: n, force }),
-    });
-    const json = await res.json();
+    let res: Response, json: { error?: string; incompleteCount?: number; shortCount?: number };
+    try {
+      res = await fetch('/api/admin/finalize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topN: n, force }),
+      });
+      json = await res.json();
+    } catch {
+      setFinalizeError('Could not finalize: no connection. Nothing was changed; try again.');
+      setFinalizing(false);
+      return;
+    }
     if (!res.ok) {
-      if (json.incompleteCount && !force) {
-        if (confirm(`${json.incompleteCount} assignments are incomplete. Finalize anyway?`)) {
+      if ((json.incompleteCount || json.shortCount) && !force) {
+        if (confirm(`${(json.error ?? '').replace(/ Pass force:true to finalize anyway\.$/, '')} Finalize anyway?`)) {
           setFinalizing(false);
           handleFinalize(true);
           return;
         }
       } else {
-        setFinalizeError(json.error);
+        setFinalizeError(json.error ?? 'Could not finalize.');
       }
     } else {
       await fetchData();
@@ -124,12 +174,14 @@ export default function AdminDashboardPage() {
   const handleReset = async () => {
     if (!confirm('Reset all data and start a new round? This cannot be undone.')) return;
     setResetting(true);
-    const res = await fetch('/api/admin/reset', { method: 'POST' });
-    if (res.ok) {
-      router.push('/setup');
-    } else {
-      setResetting(false);
+    try {
+      const res = await fetch('/api/admin/reset', { method: 'POST' });
+      if (res.ok) { router.push('/setup'); return; }
+      alert('Reset failed. Nothing was deleted; try again.');
+    } catch {
+      alert('Reset failed: no connection. Try again.');
     }
+    setResetting(false);
   };
 
   if (error) return (
@@ -151,22 +203,25 @@ export default function AdminDashboardPage() {
   );
 
   const contextFields = data.csvHeaders.filter((h) => !data.scoreFields.includes(h));
-  const previewField =
-    data.csvHeaders.find((h) => h === 'First name') ??
-    data.csvHeaders.find((h) => h === 'Email') ??
-    contextFields[0] ??
-    data.scoreFields[0];
+  const appOptions = data.applications
+    .map((a) => ({ id: a.id, label: `${applicantLabel(data.csvHeaders, a.fields, a.rowIndex)} (#${a.rowIndex + 1})` }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-6xl mx-auto py-10 px-4 space-y-6">
+        {refreshError && <StatusBanner message={refreshError} type="error" />}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Admin Dashboard</h1>
+            <h1 className="text-3xl font-light tracking-tight text-uma-rust">Admin Dashboard</h1>
             <p className="text-gray-500 text-sm mt-1">Monitor grading progress and finalize results</p>
           </div>
           <div className="flex gap-2">
-            <Badge label={data.status} color={data.status === 'active' ? 'blue' : data.status === 'finalized' ? 'green' : 'gray'} />
+            {data.status === 'setup' ? (
+              <Button onClick={() => router.push('/setup')}>Set up a round →</Button>
+            ) : (
+              <Badge label={data.status} color={data.status === 'active' ? 'blue' : 'green'} />
+            )}
             {data.status === 'active' && (
               <Button variant="ghost" onClick={() => router.push('/admin/assignments')}>Edit Assignments</Button>
             )}
@@ -178,6 +233,16 @@ export default function AdminDashboardPage() {
             )}
           </div>
         </div>
+
+        {data.status === 'setup' && (
+          <Card className="p-6 border-indigo-200 bg-indigo-50">
+            <h2 className="font-semibold text-indigo-900">No recruitment round yet</h2>
+            <p className="text-sm text-indigo-800 mt-1 mb-4">
+              Upload the applications CSV, pick what gets scored, and add graders by their Google email.
+            </p>
+            <Button onClick={() => router.push('/setup')}>Set up a round →</Button>
+          </Card>
+        )}
 
         {/* Progress */}
         <Card className="p-6">
@@ -207,12 +272,14 @@ export default function AdminDashboardPage() {
             className="w-full text-sm text-gray-800 border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           {savingInstructions && <p className="text-xs text-gray-400 mt-1">Saving…</p>}
+          {saveError?.key === 'instructions' && <p className="text-xs text-red-700 mt-1">{saveError.message}</p>}
         </Card>
 
         {/* Applications table */}
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between p-4 border-b border-gray-100">
             <h2 className="font-semibold text-gray-800">Applications ({data.applications.length})</h2>
+            {linkError && <div className="mx-4 flex-1"><StatusBanner message={linkError} type="error" /></div>}
             <div className="flex items-center gap-2 text-sm">
               <span className="text-gray-500">Sort by:</span>
               <button onClick={() => setSortBy('rowIndex')} className={`px-2 py-1 rounded ${sortBy === 'rowIndex' ? 'bg-indigo-100 text-indigo-700' : 'text-gray-500 hover:bg-gray-100'}`}>Row #</button>
@@ -228,8 +295,18 @@ export default function AdminDashboardPage() {
                 >
                   <span className="text-xs text-gray-400 w-8">#{app.rowIndex + 1}</span>
                   <span className="flex-1 text-sm text-gray-700 truncate">
-                    {previewField ? app.fields[previewField] : `Application ${app.rowIndex + 1}`}
+                    {applicantLabel(data.csvHeaders, app.fields, app.rowIndex)}
                   </span>
+                  {app.assignments.length < 2 && (
+                    <Badge label={app.assignments.length === 0 ? 'No graders' : '1 grader'} color="red" />
+                  )}
+                  {app.conflicts.length > 0 && (
+                    <Badge label={`Conflict: ${app.conflicts.join(', ')}`} color="red" />
+                  )}
+                  {app.coffeeChats.some((c) => c.kind === 'info_session') && <Badge label="Info session" color="blue" />}
+                  {app.coffeeChats.filter((c) => c.kind !== 'info_session').length > 0 && (
+                    <Badge label={`☕ ${app.coffeeChats.filter((c) => c.kind !== 'info_session').length}`} color="yellow" />
+                  )}
                   {app.assignments.map((a) => (
                     <Badge key={a.assignmentId} label={`${a.graderName}: ${a.total !== null ? a.total : '–'}`} color={a.status === 'completed' ? 'green' : 'yellow'} />
                   ))}
@@ -279,6 +356,39 @@ export default function AdminDashboardPage() {
                         </div>
                       ))}
 
+                      {/* Coffee chats */}
+                      {app.coffeeChats.length > 0 && (
+                        <div className="sm:col-span-2 bg-amber-50 rounded-lg p-3 border border-amber-200">
+                          <p className="text-xs font-medium text-amber-700 mb-2">
+                            Coffee chats ({app.coffeeChats.filter((c) => c.kind !== 'info_session').length})
+                            {app.coffeeChats.some((c) => c.kind === 'info_session') && (
+                              <span className="text-blue-700"> · Info session: {app.coffeeChats.filter((c) => c.kind === 'info_session').map((c) => c.chatDate || 'attended').join(', ')}</span>
+                            )}
+                          </p>
+                          <CoffeeChatList chats={app.coffeeChats.filter((c) => c.kind !== 'info_session')} compact />
+                          <div className="mt-3 pt-2 border-t border-amber-100 space-y-1">
+                            {app.coffeeChats.map((c) => (
+                              <div key={c.id} className="flex items-center gap-2 text-xs text-gray-500">
+                                <span className="truncate">
+                                  {c.kind === 'info_session' ? 'Info session sign-in' : `${c.member || 'Unknown'}'s chat`} ({c.applicantName || c.applicantEmail}):
+                                </span>
+                                <select
+                                  value=""
+                                  onChange={(e) => handleLinkChat(c.id, e.target.value === 'none' ? null : Number(e.target.value))}
+                                  className="border border-gray-200 rounded px-1 py-0.5 text-xs bg-white"
+                                >
+                                  <option value="">Wrong person? Move…</option>
+                                  <option value="none">Unlink (back to unmatched)</option>
+                                  {appOptions.filter((o) => o.id !== app.id).map((o) => (
+                                    <option key={o.id} value={o.id}>{o.label}</option>
+                                  ))}
+                                </select>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Admin note */}
                       <div className="sm:col-span-2 bg-white rounded-lg p-3 border border-gray-200">
                         <p className="text-xs font-medium text-gray-500 mb-1.5">Admin notes</p>
@@ -291,6 +401,7 @@ export default function AdminDashboardPage() {
                           className="w-full text-xs text-gray-800 border border-gray-200 rounded px-2 py-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-indigo-400"
                         />
                         {savingNote === app.id && <p className="text-xs text-gray-400 mt-1">Saving…</p>}
+                        {saveError?.key === `note-${app.id}` && <p className="text-xs text-red-700 mt-1">{saveError.message}</p>}
                       </div>
                     </div>
                   </div>
@@ -299,6 +410,47 @@ export default function AdminDashboardPage() {
             ))}
           </div>
         </Card>
+
+        {/* Coffee chats / info session sign-ins that didn't match any application */}
+        {(['coffee_chat', 'info_session'] as const).map((kind) => {
+          const list = data.unmatchedCoffeeChats.filter((c) => (c.kind ?? 'coffee_chat') === kind);
+          if (list.length === 0) return null;
+          return (
+            <Card key={kind} className="p-6">
+              <details>
+                <summary className="cursor-pointer font-semibold text-gray-800">
+                  {kind === 'coffee_chat' ? 'Coffee chats' : 'Info session sign-ins'} with no matching application ({list.length})
+                </summary>
+                <p className="text-xs text-gray-500 mt-2 mb-3">
+                  No application had the same email or name. Most likely these people didn&apos;t apply, but if one did
+                  (a nickname, or a different email), link them here.
+                </p>
+                <div className="space-y-2">
+                  {list.map((c) => (
+                    <div key={c.id} className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm text-gray-700 flex-1 min-w-48">
+                        {c.applicantName || '(no name)'}
+                        <span className="text-gray-400">
+                          {' '}{c.applicantEmail}{kind === 'coffee_chat' ? ` · chatted with ${c.member || 'unknown'}` : c.chatDate ? ` · ${c.chatDate}` : ''}
+                        </span>
+                      </p>
+                      <select
+                        value=""
+                        onChange={(e) => e.target.value && handleLinkChat(c.id, Number(e.target.value))}
+                        className="border border-gray-300 rounded-lg px-2 py-1 text-sm bg-white"
+                      >
+                        <option value="">Link to applicant…</option>
+                        {appOptions.map((o) => (
+                          <option key={o.id} value={o.id}>{o.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            </Card>
+          );
+        })}
 
         {/* Finalize panel */}
         {data.status !== 'finalized' && (

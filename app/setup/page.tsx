@@ -13,6 +13,8 @@ type Step = 'upload' | 'configure' | 'graders' | 'confirm' | 'done';
 export default function SetupPage() {
   const [step, setStep] = useState<Step>('upload');
   const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [chatFile, setChatFile] = useState<File | null>(null);
+  const [infoFile, setInfoFile] = useState<File | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
   const [previewRows, setPreviewRows] = useState<Record<string, string>[]>([]);
   const [scoreFields, setScoreFields] = useState<Set<string>>(new Set());
@@ -22,7 +24,7 @@ export default function SetupPage() {
   const [graderError, setGraderError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<{ adminUrl: string; graderUrl: string; graders: GraderInput[] } | null>(null);
+  const [result, setResult] = useState<{ adminUrl: string; graderUrl: string; graders: GraderInput[]; coffeeChats?: { total: number; matched: number }; infoSessions?: { total: number; matched: number } } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [rowCount, setRowCount] = useState(0);
@@ -80,6 +82,8 @@ export default function SetupPage() {
     try {
       const fd = new FormData();
       fd.append('csv', csvFile);
+      if (chatFile) fd.append('coffeeChats', chatFile);
+      if (infoFile) fd.append('infoSessions', infoFile);
       fd.append('graders', JSON.stringify(graders));
       fd.append('scoreFields', JSON.stringify(Array.from(scoreFields)));
       const validCustomFields = customFields.map((f) => f.trim()).filter(Boolean);
@@ -109,7 +113,7 @@ export default function SetupPage() {
     <div className="min-h-screen bg-gray-50 py-12 px-4">
       <div className="max-w-2xl mx-auto">
         <div className="mb-8 text-center">
-          <h1 className="text-3xl font-bold text-gray-900">Recruitment Setup</h1>
+          <h1 className="text-4xl font-light tracking-tight text-uma-rust">Recruitment Setup</h1>
           <p className="text-gray-500 mt-2">Upload applications and configure graders</p>
         </div>
 
@@ -300,6 +304,32 @@ export default function SetupPage() {
                 <span className="font-semibold">~{Math.round(rowCount * 2 / graders.length)}</span>
               </div>
             </div>
+            <div className="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+              <p className="text-sm font-medium text-gray-700">Coffee chat notes (optional)</p>
+              <p className="text-xs text-gray-500 mt-0.5 mb-2">
+                CSV of the coffee chat responses sheet (File → Download → CSV). Chats are matched to applications by
+                applicant email, then name, and graders see them on each application.
+              </p>
+              <input
+                type="file"
+                accept=".csv"
+                onChange={(e) => setChatFile(e.target.files?.[0] ?? null)}
+                className="text-sm text-gray-600"
+              />
+            </div>
+            <div className="mb-6 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+              <p className="text-sm font-medium text-gray-700">Info session attendance (optional)</p>
+              <p className="text-xs text-gray-500 mt-0.5 mb-2">
+                CSV of the info session sign-in sheet. Attendees are matched by email, then name, and graders see
+                &quot;Attended&quot; on their application.
+              </p>
+              <input
+                type="file"
+                accept=".csv"
+                onChange={(e) => setInfoFile(e.target.files?.[0] ?? null)}
+                className="text-sm text-gray-600"
+              />
+            </div>
             <div className="mb-6">
               <p className="text-sm font-medium text-gray-700 mb-2">Graders:</p>
               <div className="space-y-1">
@@ -322,6 +352,18 @@ export default function SetupPage() {
         {step === 'done' && result && (
           <div className="space-y-4">
             <StatusBanner message="Setup complete! Send graders the grading link below." type="success" />
+            {result.coffeeChats && result.coffeeChats.total > 0 && (
+              <StatusBanner
+                message={`Coffee chats: ${result.coffeeChats.matched} of ${result.coffeeChats.total} matched an application. The rest are listed on the dashboard.`}
+                type="info"
+              />
+            )}
+            {result.infoSessions && result.infoSessions.total > 0 && (
+              <StatusBanner
+                message={`Info session: ${result.infoSessions.matched} of ${result.infoSessions.total} sign-ins matched an application.`}
+                type="info"
+              />
+            )}
 
             <Card className="p-6">
               <h2 className="text-lg font-semibold mb-3">Admin Dashboard</h2>

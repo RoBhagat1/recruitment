@@ -1,6 +1,5 @@
 export const dynamic = 'force-dynamic';
 
-import Card from '@/components/ui/Card';
 import StatusBanner from '@/components/StatusBanner';
 import { safeNext } from '@/lib/session';
 
@@ -22,17 +21,20 @@ export default async function LoginPage({
   const startUrl = `/api/auth/google/start?next=${encodeURIComponent(next)}`;
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-      <Card className="w-full max-w-sm p-8">
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">UMA Recruitment</h1>
-        <p className="text-gray-500 text-sm mb-6">
-          Sign in with the Google account the admins added you with (your Berkeley email works).
+    <main className="uma-gradient min-h-screen flex flex-col px-6 py-8 sm:px-12 sm:py-10 text-white">
+      <p className="text-sm font-light tracking-wide opacity-90">Undergraduate Marketing Association · UC Berkeley</p>
+      <div className="mt-auto w-full max-w-md self-end text-right">
+        <h1 className="text-[7rem] sm:text-[9rem] font-normal leading-[0.8] tracking-tighter">uma</h1>
+        <p className="mt-3 text-2xl font-light">recruitment</p>
+        <p className="mt-4 text-sm font-light opacity-90">
+          Sign in with the Google account the admins added you with. Your Berkeley email works.
         </p>
-        {error && <div className="mb-4"><StatusBanner message={error} type="error" /></div>}
-        {sp.signedOut && !error && <div className="mb-4"><StatusBanner message="You're signed out." type="info" /></div>}
+        {error && <div className="mt-4 text-left"><StatusBanner message={error} type="error" /></div>}
+        {sp.signedOut && !error && <div className="mt-4 text-left"><StatusBanner message="You're signed out." type="info" /></div>}
+        <div className="mt-6 flex justify-end">
         <a
           href={startUrl}
-          className="flex items-center justify-center gap-3 w-full border border-gray-300 rounded-lg py-3 text-sm font-medium text-gray-700 bg-white hover:bg-gray-50"
+          className="inline-flex items-center gap-3 rounded-full bg-white px-6 py-3 text-sm text-gray-800 hover:bg-uma-cream"
         >
           <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
             <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.9 6.1C12.5 13.6 17.8 9.5 24 9.5z"/>
@@ -42,7 +44,8 @@ export default async function LoginPage({
           </svg>
           Sign in with Google
         </a>
-      </Card>
-    </div>
+        </div>
+      </div>
+    </main>
   );
 }

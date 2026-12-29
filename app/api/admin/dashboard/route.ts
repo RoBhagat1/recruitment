@@ -1,7 +1,7 @@
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { initDb, getDb, getConfig } from '@/lib/db';
+import { initDb, getDb, getConfig, getAllCoffeeChats } from '@/lib/db';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
@@ -27,8 +27,8 @@ export async function GET(req: NextRequest) {
       id: r.id as number,
       name: r.name as string,
       email: r.email as string,
-      total: r.total as number,
-      completed: r.completed as number,
+      total: Number(r.total ?? 0),
+      completed: Number(r.completed ?? 0), // SUM() is NULL when there are no rows
     }));
 
     // Overall progress
@@ -39,8 +39,8 @@ export async function GET(req: NextRequest) {
     `);
     const progressRow = progressResult.rows[0];
     const progress = {
-      total: progressRow.total as number,
-      completed: progressRow.completed as number,
+      total: Number(progressRow.total ?? 0),
+      completed: Number(progressRow.completed ?? 0),
     };
 
     // Applications with scores
@@ -113,15 +113,23 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const chats = await getAllCoffeeChats();
+    const conflictRows = await db.execute(
+      `SELECT c.application_id, g.name FROM conflicts c JOIN graders g ON g.id = c.grader_id ORDER BY c.id`
+    );
+    const conflictsByApp: Record<number, string[]> = {};
+    for (const r of conflictRows.rows) (conflictsByApp[r.application_id as number] ??= []).push(r.name as string);
     const scoreFieldCount = (config?.score_fields ?? []).length + (config?.custom_score_fields ?? []).length;
     const applications = Array.from(appMap.values()).map((app) => {
       const allScores = app.assignments.flatMap((a) => Object.values(a.scores));
-      const expectedScores = scoreFieldCount * 2;
+      // Average once every grader on the application has scored it (usually 2;
+      // fewer if a conflict of interest left nobody to take over)
+      const expectedScores = scoreFieldCount * app.assignments.length;
       const average =
         allScores.length === expectedScores && expectedScores > 0
           ? allScores.reduce((a, b) => a + b, 0) / expectedScores
           : null;
-      return { ...app, average };
+      return { ...app, average, coffeeChats: chats.byApplication[app.id] ?? [], conflicts: conflictsByApp[app.id] ?? [] };
     });
 
     return NextResponse.json({
@@ -133,6 +141,7 @@ export async function GET(req: NextRequest) {
       csvHeaders: config?.csv_headers ?? [],
       normalizationFactors: config?.normalization_factors ?? null,
       graderInstructions: config?.grader_instructions ?? null,
+      unmatchedCoffeeChats: chats.unmatched,
     });
   } catch (e) {
     console.error(e);

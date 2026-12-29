@@ -17,6 +17,8 @@ export async function GET(req: NextRequest) {
             FROM assignments asgn
             JOIN applications a ON a.id = asgn.application_id
             WHERE asgn.grader_id = ?
+              -- a declared conflict isn't this grader's work any more
+              AND NOT EXISTS (SELECT 1 FROM conflicts c WHERE c.application_id = asgn.application_id AND c.grader_id = asgn.grader_id)
             ORDER BY a.row_index ASC`,
       args: [grader.id],
     });
