@@ -3,7 +3,7 @@ export const runtime = 'nodejs';
 import { NextRequest, NextResponse } from 'next/server';
 import { initDb, getDb, getConfig } from '@/lib/db';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
-import Papa from 'papaparse';
+import { toSafeCsv } from '@/lib/exportCsv';
 
 export async function GET(req: NextRequest) {
   try {
@@ -76,9 +76,8 @@ export async function GET(req: NextRequest) {
       return row;
     });
 
-    // escapeFormulae: applicant text like "=HYPERLINK(...)" must not run as a formula
-    // when this file is opened in Sheets or Excel
-    const csv = Papa.unparse(csvRows, { escapeFormulae: true });
+    // Applicant text like "=HYPERLINK(...)" must not run as a formula in Sheets/Excel
+    const csv = toSafeCsv(csvRows);
 
     return new NextResponse(csv, {
       headers: {
