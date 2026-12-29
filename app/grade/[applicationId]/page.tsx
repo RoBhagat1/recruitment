@@ -85,7 +85,12 @@ export default function GraderScoringPage() {
         body: JSON.stringify({ scores, comment }),
       });
       const data = await res.json();
-      if (!res.ok) { setSubmitError(data.error); return; }
+      if (res.status === 401) {
+        // Keep their work on screen: they can sign in in another tab and resubmit
+        setSubmitError('You were signed out. Your scores and comment are still here: sign in again in a new tab, then come back and press submit.');
+        return;
+      }
+      if (!res.ok) { setSubmitError(data.error ?? 'Could not submit. Try again.'); return; }
       if (data.nextApplicationId) {
         router.push(`/grade/${data.nextApplicationId}`);
       } else {
