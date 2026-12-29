@@ -125,6 +125,12 @@ async function createSchema(): Promise<void> {
     // Column already exists
   }
   try {
+    // How many applicants the admin chose to accept at finalize
+    await db.execute(`ALTER TABLE config ADD COLUMN top_n INTEGER`);
+  } catch {
+    // Column already exists
+  }
+  try {
     await db.execute(`ALTER TABLE applications ADD COLUMN admin_note TEXT`);
   } catch {
     // Column already exists
@@ -172,6 +178,7 @@ export async function getConfig() {
       ? (JSON.parse(row.normalization_factors as string) as NormalizationFactor[])
       : null,
     grader_instructions: (row.grader_instructions as string | null) ?? null,
+    top_n: row.top_n == null ? null : Number(row.top_n),
     created_at: row.created_at as number,
   };
 }

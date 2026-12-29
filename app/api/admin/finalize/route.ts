@@ -70,28 +70,31 @@ export async function POST(req: NextRequest) {
     for (const [id, average] of finalScores) {
       if (average !== null) scored.push({ id, average });
     }
-    await db.execute(`UPDATE applications SET final_score = NULL, rank = NULL`);
 
     // Sort descending
     scored.sort((a, b) => b.average - a.average);
 
-    // Assign ranks (tied scores get same rank)
+    // Assign ranks (tied scores get same rank) and mark the round finalized,
+    // all in one transaction: ~100 separate writes were slow and could stop
+    // partway, leaving some ranks saved and others not
+    const writes: { sql: string; args: (number | string | null)[] }[] = [
+      { sql: `UPDATE applications SET final_score = NULL, rank = NULL`, args: [] },
+    ];
     let currentRank = 1;
     for (let i = 0; i < scored.length; i++) {
       if (i > 0 && scored[i].average !== scored[i - 1].average) {
         currentRank = i + 1;
       }
-      await db.execute({
+      writes.push({
         sql: `UPDATE applications SET final_score = ?, rank = ? WHERE id = ?`,
         args: [scored[i].average, currentRank, scored[i].id],
       });
     }
-
-    // Store normalization factors and mark finalized
-    await db.execute({
-      sql: `UPDATE config SET status = 'finalized', normalization_factors = ? WHERE id = 1`,
-      args: [JSON.stringify(normalizationFactors)],
+    writes.push({
+      sql: `UPDATE config SET status = 'finalized', normalization_factors = ?, top_n = ? WHERE id = 1`,
+      args: [JSON.stringify(normalizationFactors), Math.floor(topN)],
     });
+    await db.batch(writes, 'write');
 
     // Build result with tie flags
     const topScored = scored.slice(0, topN);
