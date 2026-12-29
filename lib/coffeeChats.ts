@@ -62,20 +62,27 @@ export function matchCoffeeChats(
   const val = (row: Record<string, string>, h?: string) => (h ? (row[h] ?? '').trim() : '');
   const email = (s: string) => s.trim().toLowerCase();
 
-  const byEmail = new Map<string, number>();
+  // Emails are typed by applicants, so two applications can claim the same
+  // one. Keep every claimant and trust an email only when it has exactly one.
+  const byEmail = new Map<string, Set<number>>();
   const byName = new Map<string, Set<number>>();
-  const addName = (key: string, id: number) => {
+  const add = (map: Map<string, Set<number>>, key: string, id: number) => {
     if (!key) return;
-    if (!byName.has(key)) byName.set(key, new Set());
-    byName.get(key)!.add(id);
+    if (!map.has(key)) map.set(key, new Set());
+    map.get(key)!.add(id);
   };
+  const addName = (key: string, id: number) => add(byName, key, id);
+  const nameOf = new Map<number, string>();
+  const order = new Map<number, number>();
   const appEmailCols = appHeaders.filter((h) => EMAIL.test(h.toLowerCase()));
   apps.forEach((a, i) => {
     for (const h of appEmailCols) {
       const e = email(a.fields[h] ?? '');
-      if (e) byEmail.set(e, a.id);
+      add(byEmail, e, a.id);
     }
     const n = normalizeName(applicantLabel(appHeaders, a.fields, i));
+    nameOf.set(a.id, n);
+    order.set(a.id, i);
     addName(n, a.id);
     addName(firstLast(n), a.id);
   });
@@ -93,13 +100,23 @@ export function matchCoffeeChats(
 
   // An email the chat form used (e.g. a personal Gmail) that a name match ties
   // to an application also links that person's other chats.
-  const alias = new Map<string, number>();
+  const alias = new Map<string, Set<number>>();
   for (const c of rows) {
     const e = email(val(c, cols.applicantEmail));
     if (!e || byEmail.has(e)) continue;
     const id = nameMatch(val(c, cols.applicantName));
-    if (id !== null) alias.set(e, id);
+    if (id !== null) add(alias, e, id);
   }
+  // One claimant: that application. Several with the same name: the person
+  // resubmitted, so use their latest application. Otherwise: no match.
+  const only = (ids?: Set<number>) => {
+    if (!ids || ids.size === 0) return null;
+    const list = [...ids];
+    if (list.length === 1) return list[0];
+    const n = nameOf.get(list[0]);
+    if (!n || list.some((id) => nameOf.get(id) !== n)) return null;
+    return list.reduce((a, b) => ((order.get(b) ?? 0) > (order.get(a) ?? 0) ? b : a));
+  };
 
   const skip = new Set(
     [cols.applicantName, cols.applicantEmail, cols.member, cols.date].filter(Boolean) as string[],
@@ -111,7 +128,9 @@ export function matchCoffeeChats(
 
   return rows.map((c) => {
     const e = email(val(c, cols.applicantEmail));
-    const byMail = e ? (byEmail.get(e) ?? alias.get(e) ?? null) : null;
+    // A shared or unknown email falls back to a unique name match; otherwise
+    // the chat stays unmatched and is listed for the admin.
+    const byMail = e ? only(byEmail.get(e) ?? alias.get(e)) : null;
     const applicationId = byMail ?? nameMatch(val(c, cols.applicantName));
     return {
       applicationId,

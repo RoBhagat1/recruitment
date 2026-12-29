@@ -90,3 +90,22 @@ test('a chat with a blank applicant email still matches by name', () => {
   const out = match([app(9, 'Lani Kim', 'lanikxo@berkeley.edu')], [chat('Lani Kim', '')]);
   assert.equal(out[0].applicationId, 9);
 });
+
+test('an email claimed by two applications is settled by name, or left unmatched', () => {
+  // Both applications list victim@berkeley.edu (one typed it into a self-reported field)
+  const apps = [app(1, 'Real Owner', 'victim@berkeley.edu'), app(2, 'Someone Else', 'x@gmail.com', 'victim@berkeley.edu')];
+  const out = match(apps, [chat('Real Owner', 'victim@berkeley.edu'), chat('Unknown Person', 'victim@berkeley.edu')]);
+  assert.deepEqual(out.map((c) => c.applicationId), [1, null]);
+});
+
+test('a shared email does not override a different, unique name match', () => {
+  const apps = [app(1, 'Ann Ash', 'dup@x.edu'), app(2, 'Bea Bell', 'b@x.edu', 'dup@x.edu'), app(3, 'Cy Cole', 'c@x.edu')];
+  const out = match(apps, [chat('Cy Cole', 'dup@x.edu')]);
+  assert.equal(out[0].applicationId, 3);
+});
+
+test('a resubmission (same email, same name) attaches the chat to the latest application', () => {
+  const apps = [app(4, 'Nathan Diaz', 'nd@berkeley.edu'), app(13, 'Nathan Diaz', 'nd@berkeley.edu')];
+  const out = match(apps, [chat('Nate', 'ND@berkeley.edu')]);
+  assert.equal(out[0].applicationId, 13);
+});
