@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
 import { applicantLabel } from '@/lib/applicantLabel';
@@ -44,12 +44,23 @@ export default function AdminDashboardPage() {
   const [savingInstructions, setSavingInstructions] = useState(false);
   const router = useRouter();
 
+  // A failed background refresh shows a banner; it only replaces the page if
+  // nothing has loaded yet (otherwise a Wi-Fi blip wiped the dashboard)
+  const [refreshError, setRefreshError] = useState('');
+  const loaded = useRef(false);
+  const fail = useCallback((message: string) => {
+    if (loaded.current) setRefreshError(message);
+    else setError(message);
+  }, []);
+
   const fetchData = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/dashboard');
       if (res.status === 401) { router.push('/admin/login'); return; }
       const json = await res.json();
-      if (!res.ok) { setError(json.error); return; }
+      if (!res.ok) { fail(json.error ?? 'Failed to load data'); return; }
+      loaded.current = true;
+      setRefreshError('');
       setData(json);
       setInstructions((prev) => prev || (json.graderInstructions ?? ''));
       // Seed local note state from server (only for apps not currently being edited)
@@ -61,9 +72,9 @@ export default function AdminDashboardPage() {
         return next;
       });
     } catch {
-      setError('Failed to load data');
+      fail('Couldn\'t refresh the dashboard. Check your connection; it retries every 30 seconds.');
     }
-  }, [router]);
+  }, [router, fail]);
 
   useEffect(() => {
     fetchData();
@@ -79,35 +90,49 @@ export default function AdminDashboardPage() {
     });
   };
 
+  // Notes and instructions save when the box loses focus; say so if that fails,
+  // so nobody walks away thinking their text was saved
+  const [saveError, setSaveError] = useState<{ key: string; message: string } | null>(null);
+  const save = async (key: string, url: string, method: string, body: unknown) => {
+    try {
+      const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (res.status === 401) {
+        setSaveError({ key, message: 'Not saved: you were signed out. Copy your text, sign in again, and paste it back.' });
+      } else if (!res.ok) {
+        setSaveError({ key, message: 'Not saved. Click into the box and out again to retry.' });
+      } else {
+        setSaveError((prev) => (prev?.key === key ? null : prev));
+      }
+    } catch {
+      setSaveError({ key, message: 'Not saved: no connection. Click into the box and out again to retry.' });
+    }
+  };
+
   const handleSaveNote = async (appId: number) => {
     setSavingNote(appId);
-    await fetch(`/api/admin/applications/${appId}/note`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ note: notes[appId] ?? '' }),
-    });
+    await save(`note-${appId}`, `/api/admin/applications/${appId}/note`, 'POST', { note: notes[appId] ?? '' });
     setSavingNote(null);
   };
 
   const [linkError, setLinkError] = useState('');
   const handleLinkChat = async (chatId: number, applicationId: number | null) => {
     setLinkError('');
-    const res = await fetch(`/api/admin/coffee-chats/${chatId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ applicationId }),
-    });
-    if (!res.ok) setLinkError((await res.json().catch(() => null))?.error ?? 'Could not link that coffee chat.');
+    try {
+      const res = await fetch(`/api/admin/coffee-chats/${chatId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ applicationId }),
+      });
+      if (!res.ok) setLinkError((await res.json().catch(() => null))?.error ?? 'Could not link that coffee chat.');
+    } catch {
+      setLinkError('Could not link that coffee chat: no connection.');
+    }
     await fetchData();
   };
 
   const handleSaveInstructions = async () => {
     setSavingInstructions(true);
-    await fetch('/api/admin/config', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ graderInstructions: instructions }),
-    });
+    await save('instructions', '/api/admin/config', 'PATCH', { graderInstructions: instructions });
     setSavingInstructions(false);
   };
 
@@ -116,21 +141,28 @@ export default function AdminDashboardPage() {
     if (!n || n < 1) { setFinalizeError('Enter a valid number'); return; }
     setFinalizing(true);
     setFinalizeError('');
-    const res = await fetch('/api/admin/finalize', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ topN: n, force }),
-    });
-    const json = await res.json();
+    let res: Response, json: { error?: string; incompleteCount?: number; shortCount?: number };
+    try {
+      res = await fetch('/api/admin/finalize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topN: n, force }),
+      });
+      json = await res.json();
+    } catch {
+      setFinalizeError('Could not finalize: no connection. Nothing was changed; try again.');
+      setFinalizing(false);
+      return;
+    }
     if (!res.ok) {
       if ((json.incompleteCount || json.shortCount) && !force) {
-        if (confirm(`${json.error.replace(/ Pass force:true to finalize anyway\.$/, '')} Finalize anyway?`)) {
+        if (confirm(`${(json.error ?? '').replace(/ Pass force:true to finalize anyway\.$/, '')} Finalize anyway?`)) {
           setFinalizing(false);
           handleFinalize(true);
           return;
         }
       } else {
-        setFinalizeError(json.error);
+        setFinalizeError(json.error ?? 'Could not finalize.');
       }
     } else {
       await fetchData();
@@ -142,12 +174,14 @@ export default function AdminDashboardPage() {
   const handleReset = async () => {
     if (!confirm('Reset all data and start a new round? This cannot be undone.')) return;
     setResetting(true);
-    const res = await fetch('/api/admin/reset', { method: 'POST' });
-    if (res.ok) {
-      router.push('/setup');
-    } else {
-      setResetting(false);
+    try {
+      const res = await fetch('/api/admin/reset', { method: 'POST' });
+      if (res.ok) { router.push('/setup'); return; }
+      alert('Reset failed. Nothing was deleted; try again.');
+    } catch {
+      alert('Reset failed: no connection. Try again.');
     }
+    setResetting(false);
   };
 
   if (error) return (
@@ -176,6 +210,7 @@ export default function AdminDashboardPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-6xl mx-auto py-10 px-4 space-y-6">
+        {refreshError && <StatusBanner message={refreshError} type="error" />}
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-3xl font-light tracking-tight text-uma-rust">Admin Dashboard</h1>
@@ -237,6 +272,7 @@ export default function AdminDashboardPage() {
             className="w-full text-sm text-gray-800 border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
           {savingInstructions && <p className="text-xs text-gray-400 mt-1">Saving…</p>}
+          {saveError?.key === 'instructions' && <p className="text-xs text-red-700 mt-1">{saveError.message}</p>}
         </Card>
 
         {/* Applications table */}
@@ -365,6 +401,7 @@ export default function AdminDashboardPage() {
                           className="w-full text-xs text-gray-800 border border-gray-200 rounded px-2 py-1.5 resize-none focus:outline-none focus:ring-1 focus:ring-indigo-400"
                         />
                         {savingNote === app.id && <p className="text-xs text-gray-400 mt-1">Saving…</p>}
+                        {saveError?.key === `note-${app.id}` && <p className="text-xs text-red-700 mt-1">{saveError.message}</p>}
                       </div>
                     </div>
                   </div>
