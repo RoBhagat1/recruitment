@@ -3,7 +3,7 @@ export const runtime = 'nodejs';
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, initDb, isSetupComplete } from '@/lib/db';
 import { parseCsv, type ParsedCsv } from '@/lib/csv';
-import { matchCoffeeChats, detectChatColumns } from '@/lib/coffeeChats';
+import { matchCoffeeChats, detectChatColumns, matchInfoSessions, detectAttendanceColumns } from '@/lib/coffeeChats';
 import { assignGraders } from '@/lib/assignments';
 import { generateToken, generateAdminToken } from '@/lib/tokens';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
@@ -29,6 +29,7 @@ export async function POST(req: NextRequest) {
     const csvFile = formData.get('csv') as File | null;
     const gradersRaw = formData.get('graders') as string | null;
     const chatFile = formData.get('coffeeChats') as File | null;
+    const infoFile = formData.get('infoSessions') as File | null;
 
     if (!csvFile) return NextResponse.json({ error: 'CSV file is required.' }, { status: 400 });
     if (!gradersRaw) return NextResponse.json({ error: 'Graders list is required.' }, { status: 400 });
@@ -75,6 +76,15 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: `Coffee chat CSV: ${(e as Error).message}` }, { status: 400 });
       }
     }
+    let infoCsv: ParsedCsv | null = null;
+    if (infoFile && infoFile.size > 0) {
+      try {
+        infoCsv = parseCsv(await infoFile.text());
+        detectAttendanceColumns(infoCsv.headers);
+      } catch (e: unknown) {
+        return NextResponse.json({ error: `Info session CSV: ${(e as Error).message}` }, { status: 400 });
+      }
+    }
 
     if (scoreFieldsRaw) {
       try {
@@ -107,6 +117,7 @@ export async function POST(req: NextRequest) {
 
     // Clear any stale data from a previous incomplete setup
     await db.execute(`DELETE FROM coffee_chats`);
+    await db.execute(`DELETE FROM conflicts`);
     await db.execute(`DELETE FROM scores`);
     await db.execute(`DELETE FROM assignments`);
     await db.execute(`DELETE FROM graders`);
@@ -129,27 +140,28 @@ export async function POST(req: NextRequest) {
       appIds.push(Number(result.lastInsertRowid));
     }
 
-    // Insert coffee chats, linked to the application they match (or none)
-    let coffeeChats = { total: 0, matched: 0 };
-    if (chatCsv) {
-      const chats = matchCoffeeChats(
-        parsed.headers,
-        parsed.rows.map((fields, i) => ({ id: appIds[i], fields })),
-        chatCsv.headers,
-        chatCsv.rows,
-      );
-      if (chats.length > 0) {
+    // Insert coffee chats and info session attendance, each linked to the
+    // application it matches (or none, for the admin to link by hand)
+    const appsForMatch = parsed.rows.map((fields, i) => ({ id: appIds[i], fields }));
+    const insertMatched = async (kind: 'coffee_chat' | 'info_session', rows: ReturnType<typeof matchCoffeeChats>) => {
+      if (rows.length > 0) {
         await db.batch(
-          chats.map((c) => ({
-            sql: `INSERT INTO coffee_chats (application_id, member, chat_date, applicant_name, applicant_email, notes)
-                  VALUES (?, ?, ?, ?, ?, ?)`,
-            args: [c.applicationId, c.member, c.chatDate, c.applicantName, c.applicantEmail, JSON.stringify(c.notes)],
+          rows.map((c) => ({
+            sql: `INSERT INTO coffee_chats (kind, application_id, member, chat_date, applicant_name, applicant_email, notes)
+                  VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            args: [kind, c.applicationId, c.member, c.chatDate, c.applicantName, c.applicantEmail, JSON.stringify(c.notes)],
           })),
           'write',
         );
       }
-      coffeeChats = { total: chats.length, matched: chats.filter((c) => c.applicationId !== null).length };
-    }
+      return { total: rows.length, matched: rows.filter((c) => c.applicationId !== null).length };
+    };
+    const coffeeChats = chatCsv
+      ? await insertMatched('coffee_chat', matchCoffeeChats(parsed.headers, appsForMatch, chatCsv.headers, chatCsv.rows))
+      : { total: 0, matched: 0 };
+    const infoSessions = infoCsv
+      ? await insertMatched('info_session', matchInfoSessions(parsed.headers, appsForMatch, infoCsv.headers, infoCsv.rows))
+      : { total: 0, matched: 0 };
 
     // Insert graders
     const graderIds: number[] = [];
@@ -191,6 +203,7 @@ export async function POST(req: NextRequest) {
       applicationCount: parsed.rows.length,
       graderCount: graderInputs.length,
       coffeeChats,
+      infoSessions,
     });
   } catch (e: unknown) {
     console.error('Setup error:', e);

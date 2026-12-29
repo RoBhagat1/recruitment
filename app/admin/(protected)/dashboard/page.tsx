@@ -19,6 +19,7 @@ interface ApplicationData {
   assignments: AssignmentData[];
   average: number | null;
   coffeeChats: CoffeeChat[];
+  conflicts: string[];
 }
 interface DashboardData {
   status: string; progress: { total: number; completed: number };
@@ -259,8 +260,12 @@ export default function AdminDashboardPage() {
                   <span className="flex-1 text-sm text-gray-700 truncate">
                     {applicantLabel(data.csvHeaders, app.fields, app.rowIndex)}
                   </span>
-                  {app.coffeeChats.length > 0 && (
-                    <Badge label={`☕ ${app.coffeeChats.length}`} color="yellow" />
+                  {app.conflicts.length > 0 && (
+                    <Badge label={`Conflict: ${app.conflicts.join(', ')}`} color="red" />
+                  )}
+                  {app.coffeeChats.some((c) => c.kind === 'info_session') && <Badge label="Info session" color="blue" />}
+                  {app.coffeeChats.filter((c) => c.kind !== 'info_session').length > 0 && (
+                    <Badge label={`☕ ${app.coffeeChats.filter((c) => c.kind !== 'info_session').length}`} color="yellow" />
                   )}
                   {app.assignments.map((a) => (
                     <Badge key={a.assignmentId} label={`${a.graderName}: ${a.total !== null ? a.total : '–'}`} color={a.status === 'completed' ? 'green' : 'yellow'} />
@@ -314,12 +319,19 @@ export default function AdminDashboardPage() {
                       {/* Coffee chats */}
                       {app.coffeeChats.length > 0 && (
                         <div className="sm:col-span-2 bg-amber-50 rounded-lg p-3 border border-amber-200">
-                          <p className="text-xs font-medium text-amber-700 mb-2">Coffee chats ({app.coffeeChats.length})</p>
-                          <CoffeeChatList chats={app.coffeeChats} compact />
+                          <p className="text-xs font-medium text-amber-700 mb-2">
+                            Coffee chats ({app.coffeeChats.filter((c) => c.kind !== 'info_session').length})
+                            {app.coffeeChats.some((c) => c.kind === 'info_session') && (
+                              <span className="text-blue-700"> · Info session: {app.coffeeChats.filter((c) => c.kind === 'info_session').map((c) => c.chatDate || 'attended').join(', ')}</span>
+                            )}
+                          </p>
+                          <CoffeeChatList chats={app.coffeeChats.filter((c) => c.kind !== 'info_session')} compact />
                           <div className="mt-3 pt-2 border-t border-amber-100 space-y-1">
                             {app.coffeeChats.map((c) => (
                               <div key={c.id} className="flex items-center gap-2 text-xs text-gray-500">
-                                <span className="truncate">{c.member || 'Unknown'}&apos;s chat ({c.applicantName || c.applicantEmail}):</span>
+                                <span className="truncate">
+                                  {c.kind === 'info_session' ? 'Info session sign-in' : `${c.member || 'Unknown'}'s chat`} ({c.applicantName || c.applicantEmail}):
+                                </span>
                                 <select
                                   value=""
                                   onChange={(e) => handleLinkChat(c.id, e.target.value === 'none' ? null : Number(e.target.value))}
@@ -358,41 +370,47 @@ export default function AdminDashboardPage() {
           </div>
         </Card>
 
-        {/* Coffee chats that didn't match any application */}
-        {data.unmatchedCoffeeChats.length > 0 && (
-          <Card className="p-6">
-            <details>
-              <summary className="cursor-pointer font-semibold text-gray-800">
-                Coffee chats with no matching application ({data.unmatchedCoffeeChats.length})
-              </summary>
-              <p className="text-xs text-gray-500 mt-2 mb-3">
-                No application had the same email or name. Most likely these people didn&apos;t apply, but if one did
-                (a nickname, or a different email), link the chat to them here.
-              </p>
-              {linkError && <div className="mb-2"><StatusBanner message={linkError} type="error" /></div>}
-              <div className="space-y-2">
-                {data.unmatchedCoffeeChats.map((c) => (
-                  <div key={c.id} className="flex flex-wrap items-center gap-2">
-                    <p className="text-sm text-gray-700 flex-1 min-w-48">
-                      {c.applicantName || '(no name)'}
-                      <span className="text-gray-400"> {c.applicantEmail} · chatted with {c.member || 'unknown'}</span>
-                    </p>
-                    <select
-                      value=""
-                      onChange={(e) => e.target.value && handleLinkChat(c.id, Number(e.target.value))}
-                      className="border border-gray-300 rounded-lg px-2 py-1 text-sm bg-white"
-                    >
-                      <option value="">Link to applicant…</option>
-                      {appOptions.map((o) => (
-                        <option key={o.id} value={o.id}>{o.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-              </div>
-            </details>
-          </Card>
-        )}
+        {/* Coffee chats / info session sign-ins that didn't match any application */}
+        {(['coffee_chat', 'info_session'] as const).map((kind) => {
+          const list = data.unmatchedCoffeeChats.filter((c) => (c.kind ?? 'coffee_chat') === kind);
+          if (list.length === 0) return null;
+          return (
+            <Card key={kind} className="p-6">
+              <details>
+                <summary className="cursor-pointer font-semibold text-gray-800">
+                  {kind === 'coffee_chat' ? 'Coffee chats' : 'Info session sign-ins'} with no matching application ({list.length})
+                </summary>
+                <p className="text-xs text-gray-500 mt-2 mb-3">
+                  No application had the same email or name. Most likely these people didn&apos;t apply, but if one did
+                  (a nickname, or a different email), link them here.
+                </p>
+                {linkError && <div className="mb-2"><StatusBanner message={linkError} type="error" /></div>}
+                <div className="space-y-2">
+                  {list.map((c) => (
+                    <div key={c.id} className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm text-gray-700 flex-1 min-w-48">
+                        {c.applicantName || '(no name)'}
+                        <span className="text-gray-400">
+                          {' '}{c.applicantEmail}{kind === 'coffee_chat' ? ` · chatted with ${c.member || 'unknown'}` : c.chatDate ? ` · ${c.chatDate}` : ''}
+                        </span>
+                      </p>
+                      <select
+                        value=""
+                        onChange={(e) => e.target.value && handleLinkChat(c.id, Number(e.target.value))}
+                        className="border border-gray-300 rounded-lg px-2 py-1 text-sm bg-white"
+                      >
+                        <option value="">Link to applicant…</option>
+                        {appOptions.map((o) => (
+                          <option key={o.id} value={o.id}>{o.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            </Card>
+          );
+        })}
 
         {/* Finalize panel */}
         {data.status !== 'finalized' && (

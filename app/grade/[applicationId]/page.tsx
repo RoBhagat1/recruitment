@@ -22,6 +22,7 @@ interface AppData {
   customScoreFields: string[];
   graderInstructions: string | null;
   coffeeChats?: CoffeeChat[];
+  uploaded?: { coffee_chat?: boolean; info_session?: boolean };
 }
 
 export default function GraderScoringPage() {
@@ -48,6 +49,24 @@ export default function GraderScoringPage() {
       })
       .catch(() => setError('Network error'));
   }, [applicationId, isOldLink, router]);
+
+  const [confirmConflict, setConfirmConflict] = useState(false);
+  const [declaring, setDeclaring] = useState(false);
+  const [conflictError, setConflictError] = useState('');
+  const handleConflict = async () => {
+    setDeclaring(true);
+    setConflictError('');
+    try {
+      const res = await fetch(`/api/grader/${applicationId}/conflict`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { setConflictError(data.error ?? 'Something went wrong.'); return; }
+      router.push('/grade');
+    } catch {
+      setConflictError('Network error. Please try again.');
+    } finally {
+      setDeclaring(false);
+    }
+  };
 
   const handleSubmit = async () => {
     if (!appData) return;
@@ -110,6 +129,10 @@ export default function GraderScoringPage() {
   };
 
   const contextFields = appData.csvHeaders.filter((h) => !appData.scoreFields.includes(h));
+  const essaysLeft = appData.scoreFields.filter((f) => scores[f] === undefined).length;
+  const essaysDone = essaysLeft === 0;
+  const coffeeChats = (appData.coffeeChats ?? []).filter((c) => c.kind !== 'info_session');
+  const infoSessions = (appData.coffeeChats ?? []).filter((c) => c.kind === 'info_session');
   const allScoredFields = [...appData.scoreFields, ...(appData.customScoreFields ?? [])];
   const scoredCount = allScoredFields.filter((f) => scores[f] !== undefined).length;
   const totalScored = allScoredFields.length;
@@ -142,39 +165,6 @@ export default function GraderScoringPage() {
           </div>
         )}
 
-        {/* Context fields */}
-        {contextFields.length > 0 && (
-          <Card className="p-4">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Applicant Info</p>
-            <div className="space-y-2">
-              {contextFields.map((field) => {
-                const val = appData.fields[field] || '—';
-                const isUrl = val.startsWith('http://') || val.startsWith('https://');
-                return (
-                  <div key={field} className="flex gap-2">
-                    <span className="text-sm font-medium text-gray-500 min-w-24">{field}:</span>
-                    {isUrl ? (
-                      <a href={val} target="_blank" rel="noopener noreferrer" className="text-sm text-indigo-600 underline break-all">{val}</a>
-                    ) : (
-                      <span className="text-sm text-gray-800">{val}</span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-        )}
-
-        {/* Coffee chats members had with this applicant */}
-        {(appData.coffeeChats ?? []).length > 0 && (
-          <Card className="p-4 border-amber-200 bg-amber-50/40">
-            <p className="text-xs font-semibold text-amber-700 uppercase tracking-wider mb-3">
-              Coffee chats ({appData.coffeeChats!.length})
-            </p>
-            <CoffeeChatList chats={appData.coffeeChats!} />
-          </Card>
-        )}
-
         {/* Scored CSV columns */}
         {appData.scoreFields.map((field) => (
           <Card key={field} className="p-4">
@@ -194,8 +184,68 @@ export default function GraderScoringPage() {
           </Card>
         ))}
 
+        {/* Everything about the applicant waits until the essays are scored, so
+            the name, resume, coffee chats and info session can't sway those scores */}
+        {!essaysDone && (
+          <Card className="p-4 border-dashed">
+            <p className="text-sm text-gray-500">
+              🔒 The applicant&apos;s name, resume, coffee chats and info session attendance appear once you&apos;ve
+              scored the essays above ({essaysLeft} left).
+            </p>
+          </Card>
+        )}
+
+        {essaysDone && (
+          <>
+          {/* Context fields */}
+          {contextFields.length > 0 && (
+            <Card className="p-4">
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">Applicant Info</p>
+              <div className="space-y-2">
+                {contextFields.map((field) => {
+                  const val = appData.fields[field] || '—';
+                  const isUrl = val.startsWith('http://') || val.startsWith('https://');
+                  return (
+                    <div key={field} className="flex gap-2">
+                      <span className="text-sm font-medium text-gray-500 min-w-24">{field}:</span>
+                      {isUrl ? (
+                        <a href={val} target="_blank" rel="noopener noreferrer" className="text-sm text-indigo-600 underline break-all">{val}</a>
+                      ) : (
+                        <span className="text-sm text-gray-800">{val}</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
+
+            {appData.uploaded?.info_session && (<Card className="p-4">
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Info session</p>
+              {infoSessions.length > 0 ? (
+                <p className="text-sm text-gray-800">
+                  ✅ Attended{infoSessions.map((c) => c.chatDate).filter(Boolean).length > 0 && `: ${infoSessions.map((c) => c.chatDate).filter(Boolean).join(', ')}`}
+                </p>
+              ) : (
+                <p className="text-sm text-gray-500">No info session sign-in found.</p>
+              )}
+            </Card>)}
+
+            {appData.uploaded?.coffee_chat && (<Card className="p-4 border-amber-200 bg-amber-50/40">
+              <p className="text-xs font-semibold text-amber-700 uppercase tracking-wider mb-3">
+                Coffee chats ({coffeeChats.length})
+              </p>
+              {coffeeChats.length > 0 ? (
+                <CoffeeChatList chats={coffeeChats} />
+              ) : (
+                <p className="text-sm text-gray-500">No coffee chats on record.</p>
+              )}
+            </Card>)}
+          </>
+        )}
+
         {/* Custom score questions */}
-        {(appData.customScoreFields ?? []).map((field) => (
+        {essaysDone && (appData.customScoreFields ?? []).map((field) => (
           <Card key={`custom:${field}`} className="p-4">
             <div className="mb-3">
               <p className="text-xs font-semibold text-purple-600 uppercase tracking-wider mb-1">{field}</p>
@@ -220,6 +270,24 @@ export default function GraderScoringPage() {
             rows={3}
             className="w-full text-sm text-gray-800 border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
+        </Card>
+
+        {/* Conflict of interest */}
+        <Card className="p-4">
+          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">Conflict of interest</p>
+          <p className="text-xs text-gray-500 mb-3">
+            Friend, same club, Greek life, anything that makes it hard to be fair? Hand it off and it goes to another
+            grader right away. Nothing you entered here is saved.
+          </p>
+          {conflictError && <div className="mb-2"><StatusBanner message={conflictError} type="error" /></div>}
+          {!confirmConflict ? (
+            <Button variant="secondary" onClick={() => setConfirmConflict(true)}>I have a conflict of interest</Button>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="danger" onClick={handleConflict} loading={declaring}>Yes, give it to another grader</Button>
+              <Button variant="ghost" onClick={() => setConfirmConflict(false)}>Cancel</Button>
+            </div>
+          )}
         </Card>
 
         {submitError && <StatusBanner message={submitError} type="error" />}

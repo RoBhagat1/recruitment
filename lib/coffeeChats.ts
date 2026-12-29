@@ -1,5 +1,5 @@
 // Match coffee-chat notes (one row per chat, from the members' Google Form)
-// to applications: by email first, then by name.
+// and info session attendance to applications: by email first, then by name.
 
 import { applicantLabel } from './applicantLabel.ts';
 
@@ -47,18 +47,44 @@ export function normalizeName(s: string): string {
     .join(' ');
 }
 
+// Info session attendance: the applicant fills the form in themselves, so the
+// name and email columns are theirs; "Which session" or a date is kept.
+export function detectAttendanceColumns(headers: string[]): ChatColumns {
+  const find = (test: (h: string) => boolean) => headers.find((h) => test(h.toLowerCase()));
+  const cols: ChatColumns = {
+    applicantName: find((h) => /\bname\b/.test(h) && !/\b(first|last|preferred|nick)\s*name\b/.test(h)),
+    applicantEmail: find((h) => EMAIL.test(h)),
+    member: undefined,
+    date: find((h) => /\bsession\b|\bdate\b/.test(h)),
+  };
+  if (!cols.applicantName && !cols.applicantEmail) {
+    throw new Error('Info session CSV needs a name or email column.');
+  }
+  return cols;
+}
+
 const firstLast = (n: string) => {
   const t = n.split(' ');
   return t.length >= 2 ? `${t[0]} ${t[t.length - 1]}` : n;
 };
 
-export function matchCoffeeChats(
+type Apps = { id: number; fields: Record<string, string> }[];
+
+export function matchCoffeeChats(appHeaders: string[], apps: Apps, chatHeaders: string[], chats: Record<string, string>[]): MatchedChat[] {
+  return matchRecords(appHeaders, apps, detectChatColumns(chatHeaders), chatHeaders, chats);
+}
+
+export function matchInfoSessions(appHeaders: string[], apps: Apps, headers: string[], rows: Record<string, string>[]): MatchedChat[] {
+  return matchRecords(appHeaders, apps, detectAttendanceColumns(headers), headers, rows);
+}
+
+function matchRecords(
   appHeaders: string[],
-  apps: { id: number; fields: Record<string, string> }[],
+  apps: Apps,
+  cols: ChatColumns,
   chatHeaders: string[],
   chats: Record<string, string>[],
 ): MatchedChat[] {
-  const cols = detectChatColumns(chatHeaders);
   const val = (row: Record<string, string>, h?: string) => (h ? (row[h] ?? '').trim() : '');
   const email = (s: string) => s.trim().toLowerCase();
 

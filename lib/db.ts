@@ -80,6 +80,13 @@ const SCHEMA_STATEMENTS = [
     notes TEXT NOT NULL DEFAULT '[]'
   )`,
   `CREATE INDEX IF NOT EXISTS idx_coffee_chats_application ON coffee_chats(application_id)`,
+  `CREATE TABLE IF NOT EXISTS conflicts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+    grader_id INTEGER NOT NULL REFERENCES graders(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    UNIQUE (application_id, grader_id)
+  )`,
 ];
 
 export async function initDb(): Promise<void> {
@@ -125,6 +132,12 @@ export async function initDb(): Promise<void> {
   } catch {
     // Column already exists
   }
+  try {
+    // 'coffee_chat' or 'info_session'
+    await db.execute(`ALTER TABLE coffee_chats ADD COLUMN kind TEXT NOT NULL DEFAULT 'coffee_chat'`);
+  } catch {
+    // Column already exists
+  }
 }
 
 // Typed helpers
@@ -158,6 +171,7 @@ export async function isSetupComplete(): Promise<boolean> {
 
 export interface CoffeeChat {
   id: number;
+  kind: 'coffee_chat' | 'info_session';
   member: string;
   chatDate: string;
   applicantName: string;
@@ -168,6 +182,7 @@ export interface CoffeeChat {
 function toCoffeeChat(r: Record<string, unknown>): CoffeeChat {
   return {
     id: r.id as number,
+    kind: ((r.kind as string) ?? 'coffee_chat') as CoffeeChat['kind'],
     member: r.member as string,
     chatDate: r.chat_date as string,
     applicantName: r.applicant_name as string,

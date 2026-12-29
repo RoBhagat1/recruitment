@@ -76,6 +76,10 @@ export async function GET(
       customScoreFields: config?.custom_score_fields ?? [],
       graderInstructions: config?.grader_instructions ?? null,
       coffeeChats: await getCoffeeChats(appId),
+      // Which sheets were uploaded this round, so "none found" means something
+      uploaded: Object.fromEntries(
+        (await db.execute(`SELECT kind FROM coffee_chats GROUP BY kind`)).rows.map((r) => [r.kind as string, true])
+      ),
     });
   } catch (e) {
     console.error(e);

@@ -121,3 +121,30 @@ test('when the email and a unique name point to different applicants, leave it f
   const out = match(apps, [chat('Bea Bell', 'ann@x.edu')]);
   assert.equal(out[0].applicationId, null);
 });
+
+// Info session attendance: the applicant fills in the form themselves
+import { detectAttendanceColumns, matchInfoSessions } from './coffeeChats.ts';
+const IS_HEADERS = ['Timestamp', 'Full name', 'Berkeley email', 'Which info session did you attend?'];
+const att = (name: string, mail: string, which = 'Tuesday 1/20') =>
+  ({ Timestamp: 't', 'Full name': name, 'Berkeley email': mail, 'Which info session did you attend?': which });
+
+test('detects the info session form columns', () => {
+  assert.deepEqual(detectAttendanceColumns(IS_HEADERS), {
+    applicantName: 'Full name',
+    applicantEmail: 'Berkeley email',
+    member: undefined,
+    date: 'Which info session did you attend?',
+  });
+});
+
+test('refuses an attendance sheet with no name or email column', () => {
+  assert.throws(() => detectAttendanceColumns(['Timestamp', 'Session']), /name|email/i);
+});
+
+test('matches info session attendees by email, then name, with the session kept', () => {
+  const apps = [app(1, 'Anna Lee', 'anna@x.edu'), app(2, 'Bo Kim', 'bo@x.edu')];
+  const out = matchInfoSessions(APP_HEADERS, apps, IS_HEADERS, [att('Anna Lee', 'ANNA@x.edu'), att('Bo Kim', 'bo.personal@gmail.com'), att('Nobody', 'n@x.edu')]);
+  assert.deepEqual(out.map((r) => r.applicationId), [1, 2, null]);
+  assert.equal(out[0].chatDate, 'Tuesday 1/20');
+  assert.deepEqual(out[0].notes, []);
+});
