@@ -47,6 +47,18 @@ test('admin emails are parsed case-insensitively from a comma list', () => {
   const s = parseAdminEmails(' Rohan@Berkeley.edu, ari@berkeley.edu ,, ');
   assert.deepEqual([...s].sort(), ['ari@berkeley.edu', 'rohan@berkeley.edu']);
   assert.equal(parseAdminEmails(undefined).size, 0);
+  const want = ['ari@berkeley.edu', 'rohan@berkeley.edu'];
+  for (const raw of [
+    '"rohan@berkeley.edu, ari@berkeley.edu"',
+    "'rohan@berkeley.edu','ari@berkeley.edu'",
+    'rohan@berkeley.edu; ari@berkeley.edu',
+    'rohan@berkeley.edu\nari@berkeley.edu',
+    'rohan@berkeley.edu ari@berkeley.edu',
+    'Rohan <rohan@berkeley.edu>, Ari <ari@berkeley.edu>',
+    '["rohan@berkeley.edu","ari@berkeley.edu"]',
+    'ADMIN_EMAILS=rohan@berkeley.edu,ari@berkeley.edu',
+    'rohan@berkeley.edu,\u00a0ari@berkeley.edu\u200b',
+  ]) assert.deepEqual([...parseAdminEmails(raw)].sort(), want, JSON.stringify(raw));
 });
 
 test('the Google URL carries the client id, redirect, state and openid email scope', () => {
