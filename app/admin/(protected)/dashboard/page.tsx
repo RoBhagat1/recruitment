@@ -166,7 +166,11 @@ export default function AdminDashboardPage() {
             <p className="text-gray-500 text-sm mt-1">Monitor grading progress and finalize results</p>
           </div>
           <div className="flex gap-2">
-            <Badge label={data.status} color={data.status === 'active' ? 'blue' : data.status === 'finalized' ? 'green' : 'gray'} />
+            {data.status === 'setup' ? (
+              <Button onClick={() => router.push('/setup')}>Set up a round →</Button>
+            ) : (
+              <Badge label={data.status} color={data.status === 'active' ? 'blue' : 'green'} />
+            )}
             {data.status === 'active' && (
               <Button variant="ghost" onClick={() => router.push('/admin/assignments')}>Edit Assignments</Button>
             )}
@@ -178,6 +182,16 @@ export default function AdminDashboardPage() {
             )}
           </div>
         </div>
+
+        {data.status === 'setup' && (
+          <Card className="p-6 border-indigo-200 bg-indigo-50">
+            <h2 className="font-semibold text-indigo-900">No recruitment round yet</h2>
+            <p className="text-sm text-indigo-800 mt-1 mb-4">
+              Upload the applications CSV, pick what gets scored, and add graders by their Google email.
+            </p>
+            <Button onClick={() => router.push('/setup')}>Set up a round →</Button>
+          </Card>
+        )}
 
         {/* Progress */}
         <Card className="p-6">

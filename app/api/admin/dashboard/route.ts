@@ -27,8 +27,8 @@ export async function GET(req: NextRequest) {
       id: r.id as number,
       name: r.name as string,
       email: r.email as string,
-      total: r.total as number,
-      completed: r.completed as number,
+      total: Number(r.total ?? 0),
+      completed: Number(r.completed ?? 0), // SUM() is NULL when there are no rows
     }));
 
     // Overall progress
@@ -39,8 +39,8 @@ export async function GET(req: NextRequest) {
     `);
     const progressRow = progressResult.rows[0];
     const progress = {
-      total: progressRow.total as number,
-      completed: progressRow.completed as number,
+      total: Number(progressRow.total ?? 0),
+      completed: Number(progressRow.completed ?? 0),
     };
 
     // Applications with scores
