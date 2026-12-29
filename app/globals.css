@@ -1,11 +1,83 @@
 @import "tailwindcss";
 
+/* UMA brand, after umaberkeley.com: cream paper, rust type, and the
+   orange → coral → purple gradient. The app's indigo/gray/purple utilities are
+   remapped here so every screen picks the palette up from one place. */
 @theme inline {
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-jost), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-uma-cream: #fbf7f5;
+  --color-uma-rust: #894134;
+  --color-uma-orange: #ee8a55;
+  --color-uma-coral: #de6a55;
+  --color-uma-purple: #6157b4;
+
+  /* rust, standing in for indigo */
+  --color-indigo-50: #fbf1ee;
+  --color-indigo-100: #f5dfd9;
+  --color-indigo-200: #ebc0b5;
+  --color-indigo-300: #da9a8b;
+  --color-indigo-400: #c2715f;
+  --color-indigo-500: #a5533f;
+  --color-indigo-600: #894134;
+  --color-indigo-700: #70352a;
+  --color-indigo-800: #582a22;
+  --color-indigo-900: #3f1f19;
+
+  /* warm grays on cream */
+  --color-gray-50: #fbf7f5;
+  --color-gray-100: #f3ece8;
+  --color-gray-200: #e8ded8;
+  --color-gray-300: #d6c8c0;
+  --color-gray-400: #a8968d;
+  --color-gray-500: #7a6860;
+  --color-gray-600: #63534c;
+  --color-gray-700: #4d3f3a;
+  --color-gray-800: #3a2e2a;
+  --color-gray-900: #2a201d;
+
+  --color-purple-600: #6157b4;
+
+  /* "pending" and coffee-chat tints: the gradient's orange, softened */
+  --color-yellow-50: #fdf3ec;
+  --color-yellow-100: #fbe4d5;
+  --color-yellow-200: #f4cdb4;
+  --color-yellow-400: #e9915c;
+  --color-yellow-600: #b8642f;
+  --color-yellow-700: #9c5226;
+  --color-yellow-800: #7f421e;
+  --color-amber-50: #fdf3ec;
+  --color-amber-100: #fbe4d5;
+  --color-amber-200: #f4cdb4;
+  --color-amber-600: #c0673a;
+  --color-amber-700: #a5512a;
+  --color-amber-900: #6e3519;
+
+  /* "info" tints: the gradient's purple */
+  --color-blue-50: #f1effa;
+  --color-blue-100: #e6e3f5;
+  --color-blue-200: #cfcaec;
+  --color-blue-600: #6157b4;
+  --color-blue-700: #51489c;
+  --color-blue-800: #423b80;
 }
 
 body {
   color-scheme: light;
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  background: var(--color-uma-cream);
+  color: var(--color-gray-800);
+}
+
+.uma-gradient {
+  background:
+    radial-gradient(120% 140% at 0% 0%, var(--color-uma-orange) 0%, transparent 55%),
+    radial-gradient(120% 160% at 100% 100%, var(--color-uma-purple) 0%, transparent 60%),
+    var(--color-uma-coral);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-uma-rust);
+  outline-offset: 2px;
 }

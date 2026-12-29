@@ -10,10 +10,10 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const styles: Record<Variant, string> = {
-  primary: 'bg-indigo-600 text-white hover:bg-indigo-700 disabled:bg-indigo-300',
-  secondary: 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 disabled:opacity-50',
-  danger: 'bg-red-600 text-white hover:bg-red-700 disabled:opacity-50',
-  ghost: 'text-gray-600 hover:bg-gray-100 disabled:opacity-50',
+  primary: 'bg-uma-rust text-white border border-uma-rust hover:bg-indigo-700 disabled:bg-indigo-300 disabled:border-indigo-300',
+  secondary: 'bg-transparent text-uma-rust border border-uma-rust hover:bg-indigo-50 disabled:opacity-50',
+  danger: 'bg-red-700 text-white border border-red-700 hover:bg-red-800 disabled:opacity-50',
+  ghost: 'text-gray-600 border border-transparent hover:border-gray-300 disabled:opacity-50',
 };
 
 export default function Button({ variant = 'primary', loading, children, className = '', disabled, ...props }: Props) {
@@ -21,7 +21,7 @@ export default function Button({ variant = 'primary', loading, children, classNa
     <button
       {...props}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 cursor-pointer ${styles[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-full px-5 py-2 text-sm font-normal transition-colors cursor-pointer ${styles[variant]} ${className}`}
     >
       {loading && (
         <svg className="animate-spin h-4 w-4" viewBox="0 0 24 24" fill="none">

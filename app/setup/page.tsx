@@ -113,7 +113,7 @@ export default function SetupPage() {
     <div className="min-h-screen bg-gray-50 py-12 px-4">
       <div className="max-w-2xl mx-auto">
         <div className="mb-8 text-center">
-          <h1 className="text-3xl font-bold text-gray-900">Recruitment Setup</h1>
+          <h1 className="text-4xl font-light tracking-tight text-uma-rust">Recruitment Setup</h1>
           <p className="text-gray-500 mt-2">Upload applications and configure graders</p>
         </div>
 
