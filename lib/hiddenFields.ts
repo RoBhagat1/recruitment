@@ -12,12 +12,17 @@ export function parseHiddenFields(
   if (!Array.isArray(raw) || raw.some((h) => typeof h !== 'string')) {
     return { ok: false, error: 'Hidden columns must be a list of column names.' };
   }
+  // An unknown name is an error, not ignored: ignoring it would leave the
+  // column the admin meant to hide visible
+  const unknown = raw.find((h) => !headers.includes(h));
+  if (unknown !== undefined) return { ok: false, error: `There's no column called "${unknown}". Re-upload the CSV and try again.` };
   const scored = raw.find((h) => scoreFields.includes(h));
   if (scored) return { ok: false, error: `"${scored}" is scored, so graders need to see it. Unscore it before hiding it.` };
-  return { ok: true, hidden: [...new Set(raw.filter((h) => headers.includes(h)))] };
+  return { ok: true, hidden: [...new Set(raw as string[])] };
 }
 
-/** The application fields with hidden columns removed. */
-export function withoutHidden(fields: Record<string, string>, hidden: string[]): Record<string, string> {
-  return Object.fromEntries(Object.entries(fields).filter(([k]) => !hidden.includes(k)));
+/** Only the known, visible columns: an allowlist, so overflow cells from a
+ *  malformed CSV row (stored under __parsed_extra) never reach a grader. */
+export function withoutHidden(fields: Record<string, string>, headers: string[], hidden: string[]): Record<string, string> {
+  return Object.fromEntries(headers.filter((h) => !hidden.includes(h) && h in fields).map((h) => [h, fields[h]]));
 }

@@ -80,7 +80,7 @@ export async function GET(
       assignmentId,
       rowIndex,
       // Columns the admin hid never leave the server
-      fields: withoutHidden(fields, config?.hidden_fields ?? []),
+      fields: withoutHidden(fields, config?.csv_headers ?? [], config?.hidden_fields ?? []),
       existingScores,
       existingComment,
       graderProgress,
@@ -88,7 +88,9 @@ export async function GET(
       scoreFields: config?.score_fields ?? [],
       customScoreFields: config?.custom_score_fields ?? [],
       graderInstructions: config?.grader_instructions ?? null,
-      coffeeChats: await getCoffeeChats(appId),
+      // Graders don't need the applicant's name/email from the chat sheets
+      // (and must not get them if the admin hid those columns)
+      coffeeChats: (await getCoffeeChats(appId)).map((c) => ({ ...c, applicantName: '', applicantEmail: '' })),
       // Which sheets were uploaded this round, so "none found" means something
       uploaded: Object.fromEntries(
         (await db.execute(`SELECT kind FROM coffee_chats GROUP BY kind`)).rows.map((r) => [r.kind as string, true])

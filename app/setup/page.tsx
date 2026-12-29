@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import Papa from 'papaparse';
+import { parseCsv } from '@/lib/csv';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import StatusBanner from '@/components/StatusBanner';
@@ -37,11 +37,19 @@ export default function SetupPage() {
     const reader = new FileReader();
     reader.onload = (e) => {
       const text = e.target?.result as string;
-      const result = Papa.parse<Record<string, string>>(text, { header: true, skipEmptyLines: true });
-      const fields = result.meta.fields ?? [];
+      // Same parser as the server, so column names match exactly (trimmed,
+      // BOM stripped, repeats renamed)
+      let parsed;
+      try {
+        parsed = parseCsv(text);
+      } catch (err) {
+        setError((err as Error).message);
+        return;
+      }
+      const fields = parsed.headers;
       setHeaders(fields);
-      setPreviewRows(result.data.slice(0, 3));
-      setRowCount(result.data.length);
+      setPreviewRows(parsed.rows.slice(0, 3));
+      setRowCount(parsed.rows.length);
       // Default: all fields are scored
       setScoreFields(new Set(fields));
       setHiddenFields(new Set());
