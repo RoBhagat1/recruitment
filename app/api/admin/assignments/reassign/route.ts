@@ -1,7 +1,7 @@
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { initDb, getDb } from '@/lib/db';
+import { initDb, getDb, getConfig } from '@/lib/db';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
 
 export async function POST(req: NextRequest) {
@@ -15,6 +15,11 @@ export async function POST(req: NextRequest) {
     }
 
     const db = getDb();
+
+    const config = await getConfig();
+    if (config?.status !== 'active') {
+      return NextResponse.json({ error: 'Results are finalized; assignments can no longer change.' }, { status: 409 });
+    }
 
     // Fetch the assignment being removed
     const asgnResult = await db.execute({
@@ -62,12 +67,22 @@ export async function POST(req: NextRequest) {
 
     const newGraderId = replacement.id as number;
 
-    // Delete old assignment and create new one
-    await db.execute({ sql: `DELETE FROM assignments WHERE id = ?`, args: [assignmentId] });
-    await db.execute({
-      sql: `INSERT INTO assignments (application_id, grader_id) VALUES (?, ?)`,
-      args: [applicationId, newGraderId],
-    });
+    // Swap in the new grader in one transaction, so the application never loses a grader.
+    // The pending check inside the DELETE guards against the grader finishing meanwhile.
+    const [del] = await db.batch(
+      [
+        { sql: `DELETE FROM assignments WHERE id = ? AND status = 'pending'`, args: [assignmentId] },
+        {
+          sql: `INSERT INTO assignments (application_id, grader_id)
+                SELECT ?, ? WHERE changes() > 0`,
+          args: [applicationId, newGraderId],
+        },
+      ],
+      'write'
+    );
+    if (del.rowsAffected === 0) {
+      return NextResponse.json({ error: 'That grader just finished this application; refresh the page.' }, { status: 409 });
+    }
 
     // Return the new grader name for UI update
     const newGraderResult = await db.execute({

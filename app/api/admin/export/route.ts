@@ -69,14 +69,16 @@ export async function GET(req: NextRequest) {
       app.graders.forEach((g, i) => {
         row[`grader_${i + 1}_name`] = g.name;
         row[`grader_${i + 1}_total`] = g.total;
-        for (const field of config.score_fields) {
+        for (const field of [...config.score_fields, ...(config.custom_score_fields ?? [])]) {
           row[`grader_${i + 1}_${field}`] = g.scores[field] ?? null;
         }
       });
       return row;
     });
 
-    const csv = Papa.unparse(csvRows);
+    // escapeFormulae: applicant text like "=HYPERLINK(...)" must not run as a formula
+    // when this file is opened in Sheets or Excel
+    const csv = Papa.unparse(csvRows, { escapeFormulae: true });
 
     return new NextResponse(csv, {
       headers: {
