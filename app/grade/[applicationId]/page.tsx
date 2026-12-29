@@ -34,11 +34,23 @@ export default function GraderScoringPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const router = useRouter();
+  const [confirmConflict, setConfirmConflict] = useState(false);
+  const [declaring, setDeclaring] = useState(false);
+  const [conflictError, setConflictError] = useState('');
   const isOldLink = !/^\d+$/.test(applicationId ?? '');
 
   useEffect(() => {
     // Old private grading links (/grade/<code>) no longer work: go to the signed-in list
     if (isOldLink) { router.replace('/grade'); return; }
+    // Submit goes straight to the next application on this same page, so
+    // clear the last one's state and start the new one at the top
+    setAppData(null);
+    setScores({});
+    setComment('');
+    setError('');
+    setSubmitError('');
+    setConfirmConflict(false);
+    setConflictError('');
     fetch(`/api/grader/${applicationId}`)
       .then((r) => r.json())
       .then((d) => {
@@ -46,13 +58,11 @@ export default function GraderScoringPage() {
         setAppData(d);
         setScores(d.existingScores ?? {});
         setComment(d.existingComment ?? '');
+        window.scrollTo(0, 0);
       })
       .catch(() => setError('Network error'));
   }, [applicationId, isOldLink, router]);
 
-  const [confirmConflict, setConfirmConflict] = useState(false);
-  const [declaring, setDeclaring] = useState(false);
-  const [conflictError, setConflictError] = useState('');
   const handleConflict = async () => {
     setDeclaring(true);
     setConflictError('');
