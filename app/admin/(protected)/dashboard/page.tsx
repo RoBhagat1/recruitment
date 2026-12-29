@@ -88,6 +88,18 @@ export default function AdminDashboardPage() {
     setSavingNote(null);
   };
 
+  const [linkError, setLinkError] = useState('');
+  const handleLinkChat = async (chatId: number, applicationId: number | null) => {
+    setLinkError('');
+    const res = await fetch(`/api/admin/coffee-chats/${chatId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ applicationId }),
+    });
+    if (!res.ok) setLinkError((await res.json().catch(() => null))?.error ?? 'Could not link that coffee chat.');
+    await fetchData();
+  };
+
   const handleSaveInstructions = async () => {
     setSavingInstructions(true);
     await fetch('/api/admin/config', {
@@ -156,6 +168,9 @@ export default function AdminDashboardPage() {
   );
 
   const contextFields = data.csvHeaders.filter((h) => !data.scoreFields.includes(h));
+  const appOptions = data.applications
+    .map((a) => ({ id: a.id, label: `${applicantLabel(data.csvHeaders, a.fields, a.rowIndex)} (#${a.rowIndex + 1})` }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -301,6 +316,24 @@ export default function AdminDashboardPage() {
                         <div className="sm:col-span-2 bg-amber-50 rounded-lg p-3 border border-amber-200">
                           <p className="text-xs font-medium text-amber-700 mb-2">Coffee chats ({app.coffeeChats.length})</p>
                           <CoffeeChatList chats={app.coffeeChats} compact />
+                          <div className="mt-3 pt-2 border-t border-amber-100 space-y-1">
+                            {app.coffeeChats.map((c) => (
+                              <div key={c.id} className="flex items-center gap-2 text-xs text-gray-500">
+                                <span className="truncate">{c.member || 'Unknown'}&apos;s chat ({c.applicantName || c.applicantEmail}):</span>
+                                <select
+                                  value=""
+                                  onChange={(e) => handleLinkChat(c.id, e.target.value === 'none' ? null : Number(e.target.value))}
+                                  className="border border-gray-200 rounded px-1 py-0.5 text-xs bg-white"
+                                >
+                                  <option value="">Wrong person? Move…</option>
+                                  <option value="none">Unlink (back to unmatched)</option>
+                                  {appOptions.filter((o) => o.id !== app.id).map((o) => (
+                                    <option key={o.id} value={o.id}>{o.label}</option>
+                                  ))}
+                                </select>
+                              </div>
+                            ))}
+                          </div>
                         </div>
                       )}
 
@@ -333,14 +366,28 @@ export default function AdminDashboardPage() {
                 Coffee chats with no matching application ({data.unmatchedCoffeeChats.length})
               </summary>
               <p className="text-xs text-gray-500 mt-2 mb-3">
-                No application had the same email or name. Most likely these people didn&apos;t apply.
+                No application had the same email or name. Most likely these people didn&apos;t apply, but if one did
+                (a nickname, or a different email), link the chat to them here.
               </p>
-              <div className="space-y-1">
-                {data.unmatchedCoffeeChats.map((c, i) => (
-                  <p key={i} className="text-sm text-gray-700">
-                    {c.applicantName || '(no name)'}
-                    <span className="text-gray-400"> {c.applicantEmail} · chatted with {c.member || 'unknown'}</span>
-                  </p>
+              {linkError && <div className="mb-2"><StatusBanner message={linkError} type="error" /></div>}
+              <div className="space-y-2">
+                {data.unmatchedCoffeeChats.map((c) => (
+                  <div key={c.id} className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm text-gray-700 flex-1 min-w-48">
+                      {c.applicantName || '(no name)'}
+                      <span className="text-gray-400"> {c.applicantEmail} · chatted with {c.member || 'unknown'}</span>
+                    </p>
+                    <select
+                      value=""
+                      onChange={(e) => e.target.value && handleLinkChat(c.id, Number(e.target.value))}
+                      className="border border-gray-300 rounded-lg px-2 py-1 text-sm bg-white"
+                    >
+                      <option value="">Link to applicant…</option>
+                      {appOptions.map((o) => (
+                        <option key={o.id} value={o.id}>{o.label}</option>
+                      ))}
+                    </select>
+                  </div>
                 ))}
               </div>
             </details>

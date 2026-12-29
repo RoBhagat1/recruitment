@@ -157,6 +157,7 @@ export async function isSetupComplete(): Promise<boolean> {
 }
 
 export interface CoffeeChat {
+  id: number;
   member: string;
   chatDate: string;
   applicantName: string;
@@ -166,6 +167,7 @@ export interface CoffeeChat {
 
 function toCoffeeChat(r: Record<string, unknown>): CoffeeChat {
   return {
+    id: r.id as number,
     member: r.member as string,
     chatDate: r.chat_date as string,
     applicantName: r.applicant_name as string,
