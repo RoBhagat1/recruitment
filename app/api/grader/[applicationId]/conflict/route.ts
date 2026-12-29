@@ -44,13 +44,14 @@ export async function POST(
     });
     const result = await reassignAssignment(db, asgn.rows[0].id as number);
     if (!result.ok && result.noReplacement) {
-      // Nobody else is free: take it off this grader's list anyway. The
-      // application keeps its other grader, and the dashboard shows the conflict.
-      await db.execute({
-        sql: `DELETE FROM assignments WHERE id = ? AND status = 'pending'`,
-        args: [asgn.rows[0].id as number],
+      // Nobody else is free: take it off this grader's list if the application
+      // still has another grader. Never leave an application with no graders.
+      const del = await db.execute({
+        sql: `DELETE FROM assignments WHERE id = ? AND status = 'pending'
+                AND EXISTS (SELECT 1 FROM assignments o WHERE o.application_id = ? AND o.id != ?)`,
+        args: [asgn.rows[0].id as number, appId, asgn.rows[0].id as number],
       });
-      return NextResponse.json({ success: true, reassigned: false });
+      if (del.rowsAffected > 0) return NextResponse.json({ success: true, reassigned: false });
     }
     if (!result.ok) {
       return NextResponse.json(

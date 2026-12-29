@@ -24,10 +24,20 @@ export async function POST(req: NextRequest) {
     const incomplete = await db.execute(
       `SELECT COUNT(*) as count FROM assignments WHERE status = 'pending'`
     );
-    const incompleteCount = incomplete.rows[0].count as number;
-    if (incompleteCount > 0 && !force) {
+    const incompleteCount = Number(incomplete.rows[0].count);
+    // Applications with fewer than 2 finished graders (a conflict of interest
+    // can leave one with a single grader, or one nobody is allowed to score)
+    const short = await db.execute(
+      `SELECT COUNT(*) as count FROM applications a
+       WHERE (SELECT COUNT(*) FROM assignments s WHERE s.application_id = a.id AND s.status = 'completed') < 2`
+    );
+    const shortCount = Number(short.rows[0].count);
+    if ((incompleteCount > 0 || shortCount > 0) && !force) {
+      const parts = [];
+      if (incompleteCount > 0) parts.push(`${incompleteCount} assignments are still pending`);
+      if (shortCount > 0) parts.push(`${shortCount} applications have fewer than 2 finished graders`);
       return NextResponse.json(
-        { error: `${incompleteCount} assignments are still pending. Pass force:true to finalize anyway.`, incompleteCount },
+        { error: `${parts.join(' and ')}. Pass force:true to finalize anyway.`, incompleteCount, shortCount },
         { status: 400 }
       );
     }

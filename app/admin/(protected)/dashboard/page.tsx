@@ -123,8 +123,8 @@ export default function AdminDashboardPage() {
     });
     const json = await res.json();
     if (!res.ok) {
-      if (json.incompleteCount && !force) {
-        if (confirm(`${json.incompleteCount} assignments are incomplete. Finalize anyway?`)) {
+      if ((json.incompleteCount || json.shortCount) && !force) {
+        if (confirm(`${json.error.replace(/ Pass force:true to finalize anyway\.$/, '')} Finalize anyway?`)) {
           setFinalizing(false);
           handleFinalize(true);
           return;
