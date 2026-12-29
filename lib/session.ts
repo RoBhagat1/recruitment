@@ -69,11 +69,12 @@ export function safeNext(next: string | null | undefined): string | null {
   }
 }
 
+/**
+ * Pull every email address out of ADMIN_EMAILS, however it was typed: commas,
+ * semicolons, spaces or newlines between them, surrounding quotes or brackets,
+ * "Name <email>" style, or invisible characters pasted along with them.
+ */
 export function parseAdminEmails(raw: string | undefined): Set<string> {
-  return new Set(
-    (raw ?? '')
-      .split(',')
-      .map((e) => e.trim().toLowerCase())
-      .filter(Boolean)
-  );
+  const found = (raw ?? '').toLowerCase().match(/[a-z0-9._%+'-]+@[a-z0-9.-]+\.[a-z]{2,}/g) ?? [];
+  return new Set(found.map((e) => e.replace(/^'+|'+$/g, '')));
 }
