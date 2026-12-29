@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
 import { applicantLabel } from '@/lib/applicantLabel';
@@ -22,6 +22,7 @@ interface DashboardData {
   status: string; applications: ApplicationData[];
   csvHeaders: string[]; scoreFields: string[];
   normalizationFactors: NormalizationFactor[] | null;
+  topN: number | null;
 }
 
 export default function FinalizePage() {
@@ -57,6 +58,10 @@ export default function FinalizePage() {
   }
 
   const contextFields = data.csvHeaders.filter((h) => !data.scoreFields.includes(h));
+  // The top N chosen at finalize; applicants tied at the cutoff are all in
+  const topN = data.topN;
+  const isSelected = (app: ApplicationData) => topN !== null && app.rank !== null && app.rank <= topN;
+  const selectedCount = ranked.filter(isSelected).length;
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -64,7 +69,9 @@ export default function FinalizePage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-3xl font-light tracking-tight text-uma-rust">Final Results</h1>
-            <p className="text-gray-500 text-sm mt-1">{ranked.length} applications ranked</p>
+            <p className="text-gray-500 text-sm mt-1">
+              {ranked.length} applications ranked{topN !== null && ` · ${selectedCount} selected (top ${topN})`}
+            </p>
           </div>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={() => router.push('/admin/dashboard')}>← Dashboard</Button>
@@ -121,13 +128,13 @@ export default function FinalizePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {ranked.map((app) => {
+              {ranked.map((app, i) => {
                 const isTied = app.rank !== null && (rankCounts[app.rank] ?? 0) > 1;
+                const lastSelected = isSelected(app) && (i === ranked.length - 1 || !isSelected(ranked[i + 1]));
                 return (
-                  <>
+                  <Fragment key={app.id}>
                     <tr
-                      key={app.id}
-                      className={`${isTied ? 'bg-yellow-50 cursor-pointer hover:bg-yellow-100' : 'hover:bg-gray-50'} transition-colors`}
+                      className={`${isSelected(app) ? 'bg-indigo-50/40 ' : ''}${isTied ? 'bg-yellow-50 cursor-pointer hover:bg-yellow-100' : 'hover:bg-gray-50'} transition-colors`}
                       onClick={isTied ? () => setExpandedId(expandedId === app.id ? null : app.id) : undefined}
                     >
                       <td className="p-4">
@@ -139,6 +146,7 @@ export default function FinalizePage() {
                             {app.rank}
                           </span>
                           {isTied && <Badge label="TIE" color="orange" />}
+                          {isSelected(app) && <Badge label="Selected" color="green" />}
                         </div>
                       </td>
                       <td className="p-4">
@@ -180,7 +188,14 @@ export default function FinalizePage() {
                         </td>
                       </tr>
                     )}
-                  </>
+                    {lastSelected && (
+                      <tr>
+                        <td colSpan={4} className="px-4 py-2 text-xs text-uma-rust border-t-2 border-uma-rust">
+                          Cutoff: the {selectedCount} above are your top {topN}{selectedCount > (topN ?? 0) ? ', with a tie at the cutoff' : ''}.
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>

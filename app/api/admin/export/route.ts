@@ -63,6 +63,8 @@ export async function GET(req: NextRequest) {
     const csvRows = Array.from(appMap.values()).map((app) => {
       const row: Record<string, string | number | null> = {
         rank: app.rank,
+        // In the top N chosen at finalize (ties at the cutoff are all included)
+        selected: app.rank !== null && config.top_n !== null && app.rank <= config.top_n ? 'Yes' : '',
         final_score: app.finalScore !== null ? Math.round(app.finalScore * 100) / 100 : null,
         ...app.fields,
       };
