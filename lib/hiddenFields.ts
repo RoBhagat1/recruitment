@@ -26,3 +26,21 @@ export function parseHiddenFields(
 export function withoutHidden(fields: Record<string, string>, headers: string[], hidden: string[]): Record<string, string> {
   return Object.fromEntries(headers.filter((h) => !hidden.includes(h) && h in fields).map((h) => [h, fields[h]]));
 }
+
+// Note columns that look like identity or contact details
+const CONTACT = /e-?mail|phone|cell|\bname\b|address/i;
+
+/** Coffee chat / info session records as graders may see them: no applicant
+ *  name or email, no contact-looking or hidden note columns, and no notes at
+ *  all for info sessions (graders only see which session someone attended). */
+export function forGraders<T extends { kind: string; applicantName: string; applicantEmail: string; notes: { label: string; value: string }[] }>(
+  chats: T[],
+  hidden: string[],
+): T[] {
+  return chats.map((c) => ({
+    ...c,
+    applicantName: '',
+    applicantEmail: '',
+    notes: c.kind === 'info_session' ? [] : c.notes.filter((n) => !CONTACT.test(n.label) && !hidden.includes(n.label)),
+  }));
+}

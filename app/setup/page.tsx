@@ -195,7 +195,7 @@ export default function SetupPage() {
                   setScoreFields(sc); setHiddenFields(hd);
                 };
                 return (
-                  <div key={h} className="flex items-center gap-3 p-3 rounded-lg border">
+                  <div key={h} className="flex items-center gap-3 p-3 rounded-lg border border-gray-200">
                     <span className={`font-medium min-w-0 break-words ${mode === 'hide' ? 'text-gray-400 line-through' : 'text-gray-800'}`}>{h}</span>
                     <div role="radiogroup" aria-label={`What graders do with ${h}`} className="ml-auto flex shrink-0 rounded-full border border-gray-300 p-0.5 text-xs">
                       {(['score', 'show', 'hide'] as const).map((m) => (

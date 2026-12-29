@@ -1,7 +1,7 @@
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { withoutHidden } from '@/lib/hiddenFields';
+import { withoutHidden, forGraders } from '@/lib/hiddenFields';
 import { initDb, getDb, getConfig, getCoffeeChats } from '@/lib/db';
 import { getGraderForRequest, getRequestSession, unauthorized, notFound } from '@/lib/auth';
 
@@ -88,9 +88,8 @@ export async function GET(
       scoreFields: config?.score_fields ?? [],
       customScoreFields: config?.custom_score_fields ?? [],
       graderInstructions: config?.grader_instructions ?? null,
-      // Graders don't need the applicant's name/email from the chat sheets
-      // (and must not get them if the admin hid those columns)
-      coffeeChats: (await getCoffeeChats(appId)).map((c) => ({ ...c, applicantName: '', applicantEmail: '' })),
+      // No contact details from the chat / info session sheets (see forGraders)
+      coffeeChats: forGraders(await getCoffeeChats(appId), config?.hidden_fields ?? []),
       // Which sheets were uploaded this round, so "none found" means something
       uploaded: Object.fromEntries(
         (await db.execute(`SELECT kind FROM coffee_chats GROUP BY kind`)).rows.map((r) => [r.kind as string, true])

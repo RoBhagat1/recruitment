@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseHiddenFields, withoutHidden } from './hiddenFields.ts';
+import { parseHiddenFields, withoutHidden, forGraders } from './hiddenFields.ts';
 
 const headers = ['Name', 'Phone', 'Why UMA'];
 
@@ -22,4 +22,18 @@ test('refuses to hide a scored column or a malformed list', () => {
 test('graders get only known, visible columns (no overflow cells)', () => {
   const fields = { Name: 'Ana', Phone: '1', 'Why UMA': 'w', __parsed_extra: ['555-0100'] } as unknown as Record<string, string>;
   assert.deepEqual(withoutHidden(fields, headers, ['Phone']), { Name: 'Ana', 'Why UMA': 'w' });
+});
+
+test('chat records sent to graders carry no contact details', () => {
+  const chats = [
+    { id: 1, kind: 'coffee_chat' as const, member: 'M', chatDate: '1/1', applicantName: 'Ana', applicantEmail: 'a@x.edu',
+      notes: [{ label: 'Thoughts', value: 'great' }, { label: 'Applicant phone number', value: '555' }, { label: 'Personal Email', value: 'a@gmail.com' }, { label: 'Year', value: 'Junior' }] },
+    { id: 2, kind: 'info_session' as const, member: '', chatDate: 'Mon 1/12', applicantName: 'Ana', applicantEmail: 'a@x.edu',
+      notes: [{ label: 'Pronouns', value: 'she/her' }] },
+  ];
+  const out = forGraders(chats, ['Year']);
+  assert.deepEqual(out[0].notes, [{ label: 'Thoughts', value: 'great' }]);
+  assert.equal(out[0].applicantName + out[0].applicantEmail, '');
+  assert.deepEqual(out[1].notes, []);
+  assert.equal(out[1].chatDate, 'Mon 1/12');
 });
