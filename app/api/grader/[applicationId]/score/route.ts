@@ -95,6 +95,7 @@ export async function POST(
             FROM assignments asgn
             JOIN applications a ON a.id = asgn.application_id
             WHERE asgn.grader_id = ? AND asgn.status = 'pending'
+              AND NOT EXISTS (SELECT 1 FROM conflicts c WHERE c.application_id = asgn.application_id AND c.grader_id = asgn.grader_id)
             ORDER BY a.row_index ASC
             LIMIT 1`,
       args: [grader.id],

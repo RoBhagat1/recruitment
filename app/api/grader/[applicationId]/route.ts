@@ -25,6 +25,16 @@ export async function GET(
       args: [grader.id, appId],
     });
     if (asgn.rows.length === 0) return notFound('Assignment not found');
+    const conflict = await db.execute({
+      sql: `SELECT 1 FROM conflicts WHERE application_id = ? AND grader_id = ?`,
+      args: [appId, grader.id],
+    });
+    if (conflict.rows.length > 0) {
+      return NextResponse.json(
+        { error: 'You declared a conflict of interest with this applicant, so it\'s off your list. An admin will sort it out.' },
+        { status: 409 }
+      );
+    }
 
     const assignmentId = asgn.rows[0].id as number;
     const existingComment = (asgn.rows[0].comment as string | null) ?? '';
@@ -52,13 +62,14 @@ export async function GET(
     // Grader's overall progress
     const progressResult = await db.execute({
       sql: `SELECT COUNT(*) as total, SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) as completed
-            FROM assignments WHERE grader_id = ?`,
+            FROM assignments asgn WHERE grader_id = ?
+              AND NOT EXISTS (SELECT 1 FROM conflicts c WHERE c.application_id = asgn.application_id AND c.grader_id = asgn.grader_id)`,
       args: [grader.id],
     });
     const progressRow = progressResult.rows[0];
     const graderProgress = {
-      total: progressRow.total as number,
-      completed: progressRow.completed as number,
+      total: Number(progressRow.total ?? 0),
+      completed: Number(progressRow.completed ?? 0),
     };
 
     const config = await getConfig();
