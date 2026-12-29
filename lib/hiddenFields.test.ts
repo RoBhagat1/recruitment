@@ -37,3 +37,16 @@ test('chat records sent to graders carry no contact details', () => {
   assert.deepEqual(out[1].notes, []);
   assert.equal(out[1].chatDate, 'Mon 1/12');
 });
+
+test('drops notes whose value is an email or phone, or whose label is contact-like in other words', () => {
+  const [c] = forGraders([{ id: 1, kind: 'coffee_chat', member: 'M', chatDate: '', applicantName: '', applicantEmail: '',
+    notes: [
+      { label: 'Thoughts', value: 'Great energy, asked about 3 projects' },
+      { label: 'Best way to reach', value: 'ana.two@gmail.com' },
+      { label: 'Follow up', value: '(510) 555-0199' },
+      { label: 'Mobile', value: 'ask her' },
+      { label: 'Instagram', value: '@ana' },
+      { label: 'year ', value: 'Junior' },
+    ] }], ['Year']);
+  assert.deepEqual(c.notes, [{ label: 'Thoughts', value: 'Great energy, asked about 3 projects' }]);
+});

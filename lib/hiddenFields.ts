@@ -27,8 +27,12 @@ export function withoutHidden(fields: Record<string, string>, headers: string[],
   return Object.fromEntries(headers.filter((h) => !hidden.includes(h) && h in fields).map((h) => [h, fields[h]]));
 }
 
-// Note columns that look like identity or contact details
-const CONTACT = /e-?mail|phone|cell|\bname\b|address/i;
+// Note columns that look like identity or contact details, and note values
+// that are themselves an email address or phone number
+const CONTACT = /e-?mail|phone|cell|mobile|\btel\b|contact|reach|\bname\b|address|instagram|linkedin|snap|social|handle|discord/i;
+const EMAIL_VALUE = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+const PHONE_VALUE = /(\+?\d[\s.()-]*){10,}/;
+const norm = (s: string) => s.trim().toLowerCase();
 
 /** Coffee chat / info session records as graders may see them: no applicant
  *  name or email, no contact-looking or hidden note columns, and no notes at
@@ -41,6 +45,10 @@ export function forGraders<T extends { kind: string; applicantName: string; appl
     ...c,
     applicantName: '',
     applicantEmail: '',
-    notes: c.kind === 'info_session' ? [] : c.notes.filter((n) => !CONTACT.test(n.label) && !hidden.includes(n.label)),
+    notes: c.kind === 'info_session' ? [] : c.notes.filter((n) =>
+      !CONTACT.test(n.label) &&
+      !hidden.some((h) => norm(h) === norm(n.label)) &&
+      !EMAIL_VALUE.test(n.value) &&
+      !PHONE_VALUE.test(n.value)),
   }));
 }
