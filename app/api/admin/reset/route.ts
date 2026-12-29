@@ -11,14 +11,13 @@ export async function POST(req: NextRequest) {
 
     const db = getDb();
 
-    // Delete all data in reverse dependency order
-    await db.execute(`DELETE FROM coffee_chats`);
-    await db.execute(`DELETE FROM conflicts`);
-    await db.execute(`DELETE FROM scores`);
-    await db.execute(`DELETE FROM assignments`);
-    await db.execute(`DELETE FROM graders`);
-    await db.execute(`DELETE FROM applications`);
-    await db.execute(`DELETE FROM config`);
+    // Delete all data in reverse dependency order, in one transaction, so a
+    // failure partway never leaves a half-deleted round
+    await db.batch(
+      ['coffee_chats', 'conflicts', 'scores', 'assignments', 'graders', 'applications', 'config']
+        .map((table) => `DELETE FROM ${table}`),
+      'write',
+    );
 
     return NextResponse.json({ success: true });
   } catch (e) {

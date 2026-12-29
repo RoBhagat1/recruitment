@@ -172,7 +172,13 @@ export default function AdminDashboardPage() {
   };
 
   const handleReset = async () => {
-    if (!confirm('Reset all data and start a new round? This cannot be undone.')) return;
+    const inProgress = data?.status === 'active';
+    const warning = inProgress
+      ? `This round is still going: ${data?.progress.completed ?? 0} of ${data?.progress.total ?? 0} assignments are scored.\n\n` +
+        'New Round deletes every application, score, coffee chat and grader. It cannot be undone. ' +
+        'Export the CSV first if you need anything.\n\nDelete this round and start over?'
+      : 'Reset all data and start a new round? This cannot be undone.';
+    if (!confirm(warning)) return;
     setResetting(true);
     try {
       const res = await fetch('/api/admin/reset', { method: 'POST' });
@@ -228,9 +234,7 @@ export default function AdminDashboardPage() {
             {data.status === 'finalized' && (
               <Button variant="ghost" onClick={() => router.push('/admin/dashboard/finalize')}>View Results</Button>
             )}
-            {data.status === 'finalized' && (
-              <Button variant="danger" onClick={handleReset} loading={resetting}>New Round</Button>
-            )}
+            <Button variant="danger" onClick={handleReset} loading={resetting}>New Round</Button>
           </div>
         </div>
 
