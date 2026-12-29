@@ -49,7 +49,26 @@ export async function GET(req: NextRequest) {
         })),
     }));
 
+    // For each pending assignment, the graders it could go to: not already on
+    // that application and without a declared conflict with it
+    const taken = await db.execute(
+      `SELECT application_id, grader_id FROM assignments UNION SELECT application_id, grader_id FROM conflicts`
+    );
+    const takenByApp = new Map<number, Set<number>>();
+    for (const t of taken.rows) {
+      const app = t.application_id as number;
+      if (!takenByApp.has(app)) takenByApp.set(app, new Set());
+      takenByApp.get(app)!.add(t.grader_id as number);
+    }
+    const eligible: Record<number, number[]> = {};
+    for (const a of assignmentsResult.rows) {
+      if (a.status !== 'pending') continue;
+      const busy = takenByApp.get(a.application_id as number) ?? new Set();
+      eligible[a.assignment_id as number] = gradersResult.rows.map((g) => g.id as number).filter((id) => !busy.has(id));
+    }
+
     return NextResponse.json({
+      eligible,
       graders,
       csvHeaders: config?.csv_headers ?? [],
       scoreFields: config?.score_fields ?? [],

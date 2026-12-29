@@ -27,6 +27,8 @@ interface GraderData {
 
 interface AssignmentsData {
   graders: GraderData[];
+  /** assignmentId -> ids of graders it can go to */
+  eligible: Record<number, number[]>;
   csvHeaders: string[];
   scoreFields: string[];
   status: string;
@@ -54,15 +56,17 @@ export default function AssignmentsPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const handleReassign = async (assignmentId: number, graderName: string, appLabel: string) => {
-    if (!confirm(`Remove "${appLabel}" from ${graderName} and assign it to someone else?`)) return;
+  // toGraderId: who gets it; left out, whoever has the fewest assignments
+  const handleReassign = async (assignmentId: number, graderName: string, appLabel: string, toGraderId?: number) => {
+    const toName = toGraderId === undefined ? 'whoever has the fewest assignments' : data?.graders.find((g) => g.id === toGraderId)?.name;
+    if (!confirm(`Move "${appLabel}" from ${graderName} to ${toName}?`)) return;
     setReassigning(assignmentId);
     setSuccessMsg('');
     try {
       const res = await fetch('/api/admin/assignments/reassign', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ assignmentId }),
+        body: JSON.stringify({ assignmentId, toGraderId }),
       });
       const json = await res.json();
       if (!res.ok) { setReassignError(json.error ?? 'Could not reassign.'); return; }
@@ -156,14 +160,30 @@ export default function AssignmentsPage() {
                       {isDone ? (
                         <Badge label="Done" color="green" />
                       ) : (
-                        <button
-                          onClick={() => handleReassign(a.assignmentId, grader.name, label)}
+                        <select
+                          aria-label={`Reassign ${label} from ${grader.name}`}
+                          value=""
                           disabled={reassigning === a.assignmentId}
-                          className="text-xs text-red-500 hover:text-red-700 hover:bg-red-50 px-2 py-1 rounded transition-colors disabled:opacity-40 shrink-0"
-                          title="Reassign to another grader"
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v) handleReassign(a.assignmentId, grader.name, label, v === 'auto' ? undefined : Number(v));
+                          }}
+                          className="text-xs text-uma-rust bg-transparent border border-gray-300 rounded-full px-2 py-1 shrink-0 max-w-40 cursor-pointer disabled:opacity-40"
                         >
-                          {reassigning === a.assignmentId ? '...' : 'Reassign'}
-                        </button>
+                          <option value="">{reassigning === a.assignmentId ? 'Moving…' : 'Reassign to…'}</option>
+                          {(data.eligible[a.assignmentId] ?? []).length > 0 ? (
+                            <>
+                              <option value="auto">Fewest assignments (auto)</option>
+                              {data.graders
+                                .filter((g) => (data.eligible[a.assignmentId] ?? []).includes(g.id))
+                                .map((g) => (
+                                  <option key={g.id} value={g.id}>{g.name} ({g.total - g.completed} pending)</option>
+                                ))}
+                            </>
+                          ) : (
+                            <option value="" disabled>No one else is free for this one</option>
+                          )}
+                        </select>
                       )}
                     </div>
                   );
