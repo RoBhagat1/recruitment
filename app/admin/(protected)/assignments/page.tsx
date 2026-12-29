@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
+import { applicantLabel } from '@/lib/applicantLabel';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 import StatusBanner from '@/components/StatusBanner';
@@ -85,15 +86,8 @@ export default function AssignmentsPage() {
     </div>
   );
 
-  const contextFields = data.csvHeaders.filter((h) => !data.scoreFields.includes(h));
-  const nameField =
-    data.csvHeaders.find((h) => h === 'Full Name') ??
-    data.csvHeaders.find((h) => h === 'First name') ??
-    data.csvHeaders.find((h) => h === 'Email') ??
-    contextFields[0];
-
   const getAppLabel = (fields: Record<string, string>, rowIndex: number) =>
-    nameField ? (fields[nameField] || `Application #${rowIndex + 1}`) : `Application #${rowIndex + 1}`;
+    applicantLabel(data.csvHeaders, fields, rowIndex);
 
   return (
     <div className="min-h-screen bg-gray-50">

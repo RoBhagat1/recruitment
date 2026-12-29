@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
+import { applicantLabel } from '@/lib/applicantLabel';
 import Button from '@/components/ui/Button';
 import Badge from '@/components/ui/Badge';
 
@@ -56,10 +57,6 @@ export default function FinalizePage() {
   }
 
   const contextFields = data.csvHeaders.filter((h) => !data.scoreFields.includes(h));
-  const nameField =
-    data.csvHeaders.find((h) => h === 'First name') ??
-    data.csvHeaders.find((h) => h === 'Email') ??
-    contextFields[0];
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -146,9 +143,9 @@ export default function FinalizePage() {
                       </td>
                       <td className="p-4">
                         <p className="font-medium text-gray-800">
-                          {nameField ? app.fields[nameField] : `Application #${app.rowIndex + 1}`}
+                          {applicantLabel(data.csvHeaders, app.fields, app.rowIndex)}
                         </p>
-                        {contextFields.filter((f) => f !== nameField).slice(0, 2).map((f) => (
+                        {contextFields.filter((f) => app.fields[f] && !applicantLabel(data.csvHeaders, app.fields, app.rowIndex).includes(app.fields[f])).slice(0, 2).map((f) => (
                           <p key={f} className="text-xs text-gray-500">{app.fields[f]}</p>
                         ))}
                       </td>

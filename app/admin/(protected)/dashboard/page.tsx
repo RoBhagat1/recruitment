@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
+import { applicantLabel } from '@/lib/applicantLabel';
 import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import ProgressBar from '@/components/ui/ProgressBar';
@@ -151,11 +152,6 @@ export default function AdminDashboardPage() {
   );
 
   const contextFields = data.csvHeaders.filter((h) => !data.scoreFields.includes(h));
-  const previewField =
-    data.csvHeaders.find((h) => h === 'First name') ??
-    data.csvHeaders.find((h) => h === 'Email') ??
-    contextFields[0] ??
-    data.scoreFields[0];
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -242,7 +238,7 @@ export default function AdminDashboardPage() {
                 >
                   <span className="text-xs text-gray-400 w-8">#{app.rowIndex + 1}</span>
                   <span className="flex-1 text-sm text-gray-700 truncate">
-                    {previewField ? app.fields[previewField] : `Application ${app.rowIndex + 1}`}
+                    {applicantLabel(data.csvHeaders, app.fields, app.rowIndex)}
                   </span>
                   {app.assignments.map((a) => (
                     <Badge key={a.assignmentId} label={`${a.graderName}: ${a.total !== null ? a.total : '–'}`} color={a.status === 'completed' ? 'green' : 'yellow'} />
