@@ -2,7 +2,8 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb, initDb, isSetupComplete } from '@/lib/db';
-import { parseCsv } from '@/lib/csv';
+import { parseCsv, type ParsedCsv } from '@/lib/csv';
+import { matchCoffeeChats, detectChatColumns } from '@/lib/coffeeChats';
 import { assignGraders } from '@/lib/assignments';
 import { generateToken, generateAdminToken } from '@/lib/tokens';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
@@ -27,6 +28,7 @@ export async function POST(req: NextRequest) {
     const formData = await req.formData();
     const csvFile = formData.get('csv') as File | null;
     const gradersRaw = formData.get('graders') as string | null;
+    const chatFile = formData.get('coffeeChats') as File | null;
 
     if (!csvFile) return NextResponse.json({ error: 'CSV file is required.' }, { status: 400 });
     if (!gradersRaw) return NextResponse.json({ error: 'Graders list is required.' }, { status: 400 });
@@ -63,6 +65,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: (e as Error).message }, { status: 400 });
     }
 
+    // Optional coffee chat notes: validate before anything is written
+    let chatCsv: ParsedCsv | null = null;
+    if (chatFile && chatFile.size > 0) {
+      try {
+        chatCsv = parseCsv(await chatFile.text());
+        detectChatColumns(chatCsv.headers);
+      } catch (e: unknown) {
+        return NextResponse.json({ error: `Coffee chat CSV: ${(e as Error).message}` }, { status: 400 });
+      }
+    }
+
     if (scoreFieldsRaw) {
       try {
         scoreFields = JSON.parse(scoreFieldsRaw);
@@ -93,6 +106,7 @@ export async function POST(req: NextRequest) {
     const adminToken = generateAdminToken();
 
     // Clear any stale data from a previous incomplete setup
+    await db.execute(`DELETE FROM coffee_chats`);
     await db.execute(`DELETE FROM scores`);
     await db.execute(`DELETE FROM assignments`);
     await db.execute(`DELETE FROM graders`);
@@ -113,6 +127,28 @@ export async function POST(req: NextRequest) {
         args: [i, JSON.stringify(parsed.rows[i])],
       });
       appIds.push(Number(result.lastInsertRowid));
+    }
+
+    // Insert coffee chats, linked to the application they match (or none)
+    let coffeeChats = { total: 0, matched: 0 };
+    if (chatCsv) {
+      const chats = matchCoffeeChats(
+        parsed.headers,
+        parsed.rows.map((fields, i) => ({ id: appIds[i], fields })),
+        chatCsv.headers,
+        chatCsv.rows,
+      );
+      if (chats.length > 0) {
+        await db.batch(
+          chats.map((c) => ({
+            sql: `INSERT INTO coffee_chats (application_id, member, chat_date, applicant_name, applicant_email, notes)
+                  VALUES (?, ?, ?, ?, ?, ?)`,
+            args: [c.applicationId, c.member, c.chatDate, c.applicantName, c.applicantEmail, JSON.stringify(c.notes)],
+          })),
+          'write',
+        );
+      }
+      coffeeChats = { total: chats.length, matched: chats.filter((c) => c.applicationId !== null).length };
     }
 
     // Insert graders
@@ -154,6 +190,7 @@ export async function POST(req: NextRequest) {
       graders: graderList,
       applicationCount: parsed.rows.length,
       graderCount: graderInputs.length,
+      coffeeChats,
     });
   } catch (e: unknown) {
     console.error('Setup error:', e);

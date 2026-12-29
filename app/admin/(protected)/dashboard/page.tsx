@@ -8,6 +8,8 @@ import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import ProgressBar from '@/components/ui/ProgressBar';
 import StatusBanner from '@/components/StatusBanner';
+import { CoffeeChatList } from '@/components/CoffeeChats';
+import type { CoffeeChat } from '@/lib/db';
 
 interface GraderProgress { id: number; name: string; email: string; total: number; completed: number }
 interface AssignmentData { assignmentId: number; graderId: number; graderName: string; status: string; scores: Record<string, number>; total: number | null; comment: string | null }
@@ -16,12 +18,14 @@ interface ApplicationData {
   adminNote: string | null; finalScore: number | null; rank: number | null;
   assignments: AssignmentData[];
   average: number | null;
+  coffeeChats: CoffeeChat[];
 }
 interface DashboardData {
   status: string; progress: { total: number; completed: number };
   graders: GraderProgress[]; applications: ApplicationData[];
   scoreFields: string[]; csvHeaders: string[];
   graderInstructions: string | null;
+  unmatchedCoffeeChats: CoffeeChat[];
 }
 
 export default function AdminDashboardPage() {
@@ -240,6 +244,9 @@ export default function AdminDashboardPage() {
                   <span className="flex-1 text-sm text-gray-700 truncate">
                     {applicantLabel(data.csvHeaders, app.fields, app.rowIndex)}
                   </span>
+                  {app.coffeeChats.length > 0 && (
+                    <Badge label={`☕ ${app.coffeeChats.length}`} color="yellow" />
+                  )}
                   {app.assignments.map((a) => (
                     <Badge key={a.assignmentId} label={`${a.graderName}: ${a.total !== null ? a.total : '–'}`} color={a.status === 'completed' ? 'green' : 'yellow'} />
                   ))}
@@ -289,6 +296,14 @@ export default function AdminDashboardPage() {
                         </div>
                       ))}
 
+                      {/* Coffee chats */}
+                      {app.coffeeChats.length > 0 && (
+                        <div className="sm:col-span-2 bg-amber-50 rounded-lg p-3 border border-amber-200">
+                          <p className="text-xs font-medium text-amber-700 mb-2">Coffee chats ({app.coffeeChats.length})</p>
+                          <CoffeeChatList chats={app.coffeeChats} compact />
+                        </div>
+                      )}
+
                       {/* Admin note */}
                       <div className="sm:col-span-2 bg-white rounded-lg p-3 border border-gray-200">
                         <p className="text-xs font-medium text-gray-500 mb-1.5">Admin notes</p>
@@ -309,6 +324,28 @@ export default function AdminDashboardPage() {
             ))}
           </div>
         </Card>
+
+        {/* Coffee chats that didn't match any application */}
+        {data.unmatchedCoffeeChats.length > 0 && (
+          <Card className="p-6">
+            <details>
+              <summary className="cursor-pointer font-semibold text-gray-800">
+                Coffee chats with no matching application ({data.unmatchedCoffeeChats.length})
+              </summary>
+              <p className="text-xs text-gray-500 mt-2 mb-3">
+                No application had the same email or name. Most likely these people didn&apos;t apply.
+              </p>
+              <div className="space-y-1">
+                {data.unmatchedCoffeeChats.map((c, i) => (
+                  <p key={i} className="text-sm text-gray-700">
+                    {c.applicantName || '(no name)'}
+                    <span className="text-gray-400"> {c.applicantEmail} · chatted with {c.member || 'unknown'}</span>
+                  </p>
+                ))}
+              </div>
+            </details>
+          </Card>
+        )}
 
         {/* Finalize panel */}
         {data.status !== 'finalized' && (

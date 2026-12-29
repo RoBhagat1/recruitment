@@ -12,6 +12,7 @@ export async function POST(req: NextRequest) {
     const db = getDb();
 
     // Delete all data in reverse dependency order
+    await db.execute(`DELETE FROM coffee_chats`);
     await db.execute(`DELETE FROM scores`);
     await db.execute(`DELETE FROM assignments`);
     await db.execute(`DELETE FROM graders`);

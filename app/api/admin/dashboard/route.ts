@@ -1,7 +1,7 @@
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { initDb, getDb, getConfig } from '@/lib/db';
+import { initDb, getDb, getConfig, getAllCoffeeChats } from '@/lib/db';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
@@ -113,6 +113,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const chats = await getAllCoffeeChats();
     const scoreFieldCount = (config?.score_fields ?? []).length + (config?.custom_score_fields ?? []).length;
     const applications = Array.from(appMap.values()).map((app) => {
       const allScores = app.assignments.flatMap((a) => Object.values(a.scores));
@@ -121,7 +122,7 @@ export async function GET(req: NextRequest) {
         allScores.length === expectedScores && expectedScores > 0
           ? allScores.reduce((a, b) => a + b, 0) / expectedScores
           : null;
-      return { ...app, average };
+      return { ...app, average, coffeeChats: chats.byApplication[app.id] ?? [] };
     });
 
     return NextResponse.json({
@@ -133,6 +134,7 @@ export async function GET(req: NextRequest) {
       csvHeaders: config?.csv_headers ?? [],
       normalizationFactors: config?.normalization_factors ?? null,
       graderInstructions: config?.grader_instructions ?? null,
+      unmatchedCoffeeChats: chats.unmatched,
     });
   } catch (e) {
     console.error(e);

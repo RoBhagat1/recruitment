@@ -6,6 +6,8 @@ import Card from '@/components/ui/Card';
 import Button from '@/components/ui/Button';
 import ScoreSelector from '@/components/ScoreSelector';
 import StatusBanner from '@/components/StatusBanner';
+import { CoffeeChatList } from '@/components/CoffeeChats';
+import type { CoffeeChat } from '@/lib/db';
 
 interface AppData {
   applicationId: number;
@@ -19,6 +21,7 @@ interface AppData {
   scoreFields: string[];
   customScoreFields: string[];
   graderInstructions: string | null;
+  coffeeChats?: CoffeeChat[];
 }
 
 export default function GraderScoringPage() {
@@ -159,6 +162,16 @@ export default function GraderScoringPage() {
                 );
               })}
             </div>
+          </Card>
+        )}
+
+        {/* Coffee chats members had with this applicant */}
+        {(appData.coffeeChats ?? []).length > 0 && (
+          <Card className="p-4 border-amber-200 bg-amber-50/40">
+            <p className="text-xs font-semibold text-amber-700 uppercase tracking-wider mb-3">
+              Coffee chats ({appData.coffeeChats!.length})
+            </p>
+            <CoffeeChatList chats={appData.coffeeChats!} />
           </Card>
         )}
 

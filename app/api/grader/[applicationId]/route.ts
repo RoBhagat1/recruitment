@@ -1,7 +1,7 @@
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { initDb, getDb, getConfig } from '@/lib/db';
+import { initDb, getDb, getConfig, getCoffeeChats } from '@/lib/db';
 import { getGraderForRequest, getRequestSession, unauthorized, notFound } from '@/lib/auth';
 
 export async function GET(
@@ -75,6 +75,7 @@ export async function GET(
       scoreFields: config?.score_fields ?? [],
       customScoreFields: config?.custom_score_fields ?? [],
       graderInstructions: config?.grader_instructions ?? null,
+      coffeeChats: await getCoffeeChats(appId),
     });
   } catch (e) {
     console.error(e);
