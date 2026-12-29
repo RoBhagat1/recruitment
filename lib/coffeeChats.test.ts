@@ -109,3 +109,15 @@ test('a resubmission (same email, same name) attaches the chat to the latest app
   const out = match(apps, [chat('Nate', 'ND@berkeley.edu')]);
   assert.equal(out[0].applicationId, 13);
 });
+
+test('same name and typed email but different Google-verified emails is not a resubmission', () => {
+  const apps = [app(4, 'Nathan Diaz', 'victim@gmail.com', 'nd@berkeley.edu'), app(13, 'Nathan Diaz', 'other@gmail.com', 'nd@berkeley.edu')];
+  const out = match(apps, [chat('Nathan Diaz', 'nd@berkeley.edu')]);
+  assert.equal(out[0].applicationId, null);
+});
+
+test('when the email and a unique name point to different applicants, leave it for the admin', () => {
+  const apps = [app(1, 'Ann Ash', 'ann@x.edu'), app(2, 'Bea Bell', 'bea@x.edu')];
+  const out = match(apps, [chat('Bea Bell', 'ann@x.edu')]);
+  assert.equal(out[0].applicationId, null);
+});

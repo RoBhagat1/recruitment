@@ -74,6 +74,10 @@ export function matchCoffeeChats(
   const addName = (key: string, id: number) => add(byName, key, id);
   const nameOf = new Map<number, string>();
   const order = new Map<number, number>();
+  // Google Forms' own "Email Address" column comes from the signed-in
+  // account, so unlike the typed email columns it can't be made up.
+  const verifiedCol = appHeaders.find((h) => h.trim().toLowerCase() === 'email address');
+  const verifiedOf = new Map<number, string>();
   const appEmailCols = appHeaders.filter((h) => EMAIL.test(h.toLowerCase()));
   apps.forEach((a, i) => {
     for (const h of appEmailCols) {
@@ -81,7 +85,8 @@ export function matchCoffeeChats(
       add(byEmail, e, a.id);
     }
     const n = normalizeName(applicantLabel(appHeaders, a.fields, i));
-    nameOf.set(a.id, n);
+    nameOf.set(a.id, applicantLabel(appHeaders, a.fields, i).trim().toLowerCase());
+    if (verifiedCol) verifiedOf.set(a.id, email(a.fields[verifiedCol] ?? ''));
     order.set(a.id, i);
     addName(n, a.id);
     addName(firstLast(n), a.id);
@@ -107,14 +112,16 @@ export function matchCoffeeChats(
     const id = nameMatch(val(c, cols.applicantName));
     if (id !== null) add(alias, e, id);
   }
-  // One claimant: that application. Several with the same name: the person
-  // resubmitted, so use their latest application. Otherwise: no match.
+  // One claimant: that application. Several with the same name and the same
+  // verified email: the person resubmitted, so use their latest application.
+  // Otherwise: no match.
   const only = (ids?: Set<number>) => {
     if (!ids || ids.size === 0) return null;
     const list = [...ids];
     if (list.length === 1) return list[0];
     const n = nameOf.get(list[0]);
-    if (!n || list.some((id) => nameOf.get(id) !== n)) return null;
+    const v = verifiedOf.get(list[0]);
+    if (!n || !v || list.some((id) => nameOf.get(id) !== n || verifiedOf.get(id) !== v)) return null;
     return list.reduce((a, b) => ((order.get(b) ?? 0) > (order.get(a) ?? 0) ? b : a));
   };
 
@@ -131,7 +138,9 @@ export function matchCoffeeChats(
     // A shared or unknown email falls back to a unique name match; otherwise
     // the chat stays unmatched and is listed for the admin.
     const byMail = e ? only(byEmail.get(e) ?? alias.get(e)) : null;
-    const applicationId = byMail ?? nameMatch(val(c, cols.applicantName));
+    const byName = nameMatch(val(c, cols.applicantName));
+    // Email and name naming two different applicants: don't guess.
+    const applicationId = byMail !== null && byName !== null && byMail !== byName ? null : (byMail ?? byName);
     return {
       applicationId,
       member: val(c, cols.member),
