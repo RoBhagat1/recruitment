@@ -4,7 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getDb, initDb, isSetupComplete } from '@/lib/db';
 import { parseCsv } from '@/lib/csv';
 import { assignGraders } from '@/lib/assignments';
-import { generateToken } from '@/lib/tokens';
+import { generateToken, generateAdminToken } from '@/lib/tokens';
+import { validateAdminRequest, unauthorized } from '@/lib/auth';
 
 interface GraderInput {
   name: string;
@@ -14,6 +15,7 @@ interface GraderInput {
 export async function POST(req: NextRequest) {
   try {
     await initDb();
+    if (!await validateAdminRequest(req)) return unauthorized();
 
     if (await isSetupComplete()) {
       return NextResponse.json(
@@ -25,13 +27,9 @@ export async function POST(req: NextRequest) {
     const formData = await req.formData();
     const csvFile = formData.get('csv') as File | null;
     const gradersRaw = formData.get('graders') as string | null;
-    const adminPassword = (formData.get('adminPassword') as string | null)?.trim() ?? '';
 
     if (!csvFile) return NextResponse.json({ error: 'CSV file is required.' }, { status: 400 });
     if (!gradersRaw) return NextResponse.json({ error: 'Graders list is required.' }, { status: 400 });
-    if (!adminPassword || adminPassword.length < 6) {
-      return NextResponse.json({ error: 'Admin password must be at least 6 characters.' }, { status: 400 });
-    }
 
     let graderInputs: GraderInput[];
     try {
@@ -53,7 +51,7 @@ export async function POST(req: NextRequest) {
 
     // Parse CSV
     const csvText = await csvFile.text();
-    let scoreFieldsRaw = formData.get('scoreFields') as string | null;
+    const scoreFieldsRaw = formData.get('scoreFields') as string | null;
     const customScoreFieldsRaw = formData.get('customScoreFields') as string | null;
     let scoreFields: string[] = [];
     let customScoreFields: string[] = [];
@@ -91,7 +89,8 @@ export async function POST(req: NextRequest) {
     }
 
     const db = getDb();
-    const adminToken = adminPassword;
+    // Legacy column (NOT NULL UNIQUE); admins sign in with Google now, so this is never used to log in
+    const adminToken = generateAdminToken();
 
     // Clear any stale data from a previous incomplete setup
     await db.execute(`DELETE FROM scores`);
@@ -118,7 +117,7 @@ export async function POST(req: NextRequest) {
 
     // Insert graders
     const graderIds: number[] = [];
-    const graderTokens: { name: string; email: string; token: string }[] = [];
+    const graderList: { name: string; email: string }[] = [];
     for (const g of graderInputs) {
       const token = generateToken();
       const result = await db.execute({
@@ -126,7 +125,7 @@ export async function POST(req: NextRequest) {
         args: [g.name.trim(), g.email.trim().toLowerCase(), token],
       });
       graderIds.push(Number(result.lastInsertRowid));
-      graderTokens.push({ name: g.name.trim(), email: g.email.trim().toLowerCase(), token });
+      graderList.push({ name: g.name.trim(), email: g.email.trim().toLowerCase() });
     }
 
     // Assign graders
@@ -147,17 +146,12 @@ export async function POST(req: NextRequest) {
     // Activate
     await db.execute(`UPDATE config SET status = 'active' WHERE id = 1`);
 
-    const baseUrl = req.headers.get('origin') || '';
+    const baseUrl = (process.env.APP_URL || req.headers.get('origin') || req.nextUrl.origin).replace(/\/$/, '');
 
     return NextResponse.json({
-      adminToken,
       adminUrl: `${baseUrl}/admin/dashboard`,
-      graderLinks: graderTokens.map((g) => ({
-        name: g.name,
-        email: g.email,
-        url: `${baseUrl}/grade/${g.token}`,
-        token: g.token,
-      })),
+      graderUrl: `${baseUrl}/grade`,
+      graders: graderList,
       applicationCount: parsed.rows.length,
       graderCount: graderInputs.length,
     });

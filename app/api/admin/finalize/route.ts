@@ -1,7 +1,8 @@
 export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { initDb, getDb, getConfig, type NormalizationFactor } from '@/lib/db';
+import { initDb, getDb, getConfig } from '@/lib/db';
+import { normalizeScores } from '@/lib/normalize';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
 
 export async function POST(req: NextRequest) {
@@ -31,77 +32,35 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const scoreFieldCount = config.score_fields.length + (config.custom_score_fields ?? []).length;
-    const maxPossibleScore = scoreFieldCount * 2; // 2 graders, each scores all fields
-
-    // --- Normalization: compute per-grader mean shift ---
-
-    // Fetch all scores with their grader
+    // --- Normalization: z-score each grader's scores (see lib/normalize.ts) ---
     const allScoresResult = await db.execute(`
-      SELECT s.score, asgn.grader_id
+      SELECT s.score, asgn.grader_id, asgn.application_id
       FROM scores s
       JOIN assignments asgn ON asgn.id = s.assignment_id
     `);
+    const rows = allScoresResult.rows.map((r) => ({
+      applicationId: r.application_id as number,
+      graderId: r.grader_id as number,
+      score: r.score as number,
+    }));
 
-    const allScoreValues = allScoresResult.rows.map((r) => r.score as number);
-    const globalMean = allScoreValues.length > 0
-      ? allScoreValues.reduce((a, b) => a + b, 0) / allScoreValues.length
-      : 3;
-
-    // Per-grader mean
-    const graderScoreBuckets: Record<number, number[]> = {};
-    for (const row of allScoresResult.rows) {
-      const gid = row.grader_id as number;
-      if (!graderScoreBuckets[gid]) graderScoreBuckets[gid] = [];
-      graderScoreBuckets[gid].push(row.score as number);
-    }
-    const graderMeans: Record<number, number> = {};
-    for (const [gid, scores] of Object.entries(graderScoreBuckets)) {
-      graderMeans[Number(gid)] = scores.reduce((a, b) => a + b, 0) / scores.length;
-    }
-
-    // Grader names for display
     const gradersResult = await db.execute(`SELECT id, name FROM graders`);
     const graderNames: Record<number, string> = {};
     for (const row of gradersResult.rows) {
       graderNames[row.id as number] = row.name as string;
     }
 
-    const normalizationFactors: NormalizationFactor[] = Object.entries(graderMeans).map(([gid, mean]) => ({
-      graderId: Number(gid),
-      graderName: graderNames[Number(gid)] ?? `Grader ${gid}`,
-      rawMean: Math.round(mean * 100) / 100,
-      adjustment: Math.round((globalMean - mean) * 100) / 100,
-    }));
-
-    // --- Compute normalized final score per application ---
-
     const appsResult = await db.execute(`SELECT id FROM applications ORDER BY id ASC`);
+    const appIds = appsResult.rows.map((r) => r.id as number);
+
+    const { factors: normalizationFactors, finalScores } = normalizeScores(rows, appIds, graderNames);
+
+    // Applications nobody scored are left unranked
     const scored: Array<{ id: number; average: number }> = [];
-
-    for (const appRow of appsResult.rows) {
-      const appId = appRow.id as number;
-      const scoresResult = await db.execute({
-        sql: `SELECT s.score, asgn.grader_id
-              FROM scores s
-              JOIN assignments asgn ON asgn.id = s.assignment_id
-              WHERE asgn.application_id = ?`,
-        args: [appId],
-      });
-
-      const adjustedScores = scoresResult.rows.map((row) => {
-        const raw = row.score as number;
-        const graderId = row.grader_id as number;
-        const adjustment = globalMean - (graderMeans[graderId] ?? globalMean);
-        return Math.min(5, Math.max(1, raw + adjustment));
-      });
-
-      const average = adjustedScores.length > 0
-        ? adjustedScores.reduce((a, b) => a + b, 0) / (maxPossibleScore || adjustedScores.length)
-        : 0;
-
-      scored.push({ id: appId, average });
+    for (const [id, average] of finalScores) {
+      if (average !== null) scored.push({ id, average });
     }
+    await db.execute(`UPDATE applications SET final_score = NULL, rank = NULL`);
 
     // Sort descending
     scored.sort((a, b) => b.average - a.average);

@@ -1,3 +1,4 @@
+import type { NormalizationFactor } from '@/lib/normalize';
 import { createClient, type Client, type ResultSet } from '@libsql/client';
 
 let client: Client | null = null;
@@ -145,11 +146,6 @@ export async function isSetupComplete(): Promise<boolean> {
   return config !== null && config.status !== 'setup';
 }
 
-export interface NormalizationFactor {
-  graderId: number;
-  graderName: string;
-  rawMean: number;
-  adjustment: number;
-}
+export type { NormalizationFactor } from '@/lib/normalize';
 
 export type { ResultSet };

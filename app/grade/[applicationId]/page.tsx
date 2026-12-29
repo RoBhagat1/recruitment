@@ -22,7 +22,7 @@ interface AppData {
 }
 
 export default function GraderScoringPage() {
-  const { token, applicationId } = useParams<{ token: string; applicationId: string }>();
+  const { applicationId } = useParams<{ applicationId: string }>();
   const [appData, setAppData] = useState<AppData | null>(null);
   const [scores, setScores] = useState<Record<string, number>>({});
   const [comment, setComment] = useState('');
@@ -30,9 +30,12 @@ export default function GraderScoringPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const router = useRouter();
+  const isOldLink = !/^\d+$/.test(applicationId ?? '');
 
   useEffect(() => {
-    fetch(`/api/grader/${token}/${applicationId}`)
+    // Old private grading links (/grade/<code>) no longer work: go to the signed-in list
+    if (isOldLink) { router.replace('/grade'); return; }
+    fetch(`/api/grader/${applicationId}`)
       .then((r) => r.json())
       .then((d) => {
         if (d.error) { setError(d.error); return; }
@@ -41,7 +44,7 @@ export default function GraderScoringPage() {
         setComment(d.existingComment ?? '');
       })
       .catch(() => setError('Network error'));
-  }, [token, applicationId]);
+  }, [applicationId, isOldLink, router]);
 
   const handleSubmit = async () => {
     if (!appData) return;
@@ -54,7 +57,7 @@ export default function GraderScoringPage() {
     setSubmitting(true);
     setSubmitError('');
     try {
-      const res = await fetch(`/api/grader/${token}/${applicationId}/score`, {
+      const res = await fetch(`/api/grader/${applicationId}/score`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ scores, comment }),
@@ -62,9 +65,9 @@ export default function GraderScoringPage() {
       const data = await res.json();
       if (!res.ok) { setSubmitError(data.error); return; }
       if (data.nextApplicationId) {
-        router.push(`/grade/${token}/${data.nextApplicationId}`);
+        router.push(`/grade/${data.nextApplicationId}`);
       } else {
-        router.push(`/grade/${token}`);
+        router.push('/grade');
       }
     } catch {
       setSubmitError('Network error. Please try again.');
@@ -78,7 +81,7 @@ export default function GraderScoringPage() {
       <Card className="p-8 max-w-sm w-full text-center">
         <p className="text-4xl mb-4">❌</p>
         <p className="text-gray-700">{error}</p>
-        <Button className="mt-4" onClick={() => router.push(`/grade/${token}`)}>← Back</Button>
+        <Button className="mt-4" onClick={() => router.push('/grade')}>← Back</Button>
       </Card>
     </div>
   );
@@ -114,7 +117,7 @@ export default function GraderScoringPage() {
       {/* Header */}
       <div className="bg-white border-b border-gray-200 sticky top-0 z-10">
         <div className="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
-          <button onClick={() => router.push(`/grade/${token}`)} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">
+          <button onClick={() => router.push('/grade')} className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1">
             ← Back
           </button>
           <div className="text-center">

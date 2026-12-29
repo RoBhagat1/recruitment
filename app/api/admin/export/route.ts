@@ -3,7 +3,7 @@ export const runtime = 'nodejs';
 import { NextRequest, NextResponse } from 'next/server';
 import { initDb, getDb, getConfig } from '@/lib/db';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
-import Papa from 'papaparse';
+import { toSafeCsv } from '@/lib/exportCsv';
 
 export async function GET(req: NextRequest) {
   try {
@@ -69,14 +69,15 @@ export async function GET(req: NextRequest) {
       app.graders.forEach((g, i) => {
         row[`grader_${i + 1}_name`] = g.name;
         row[`grader_${i + 1}_total`] = g.total;
-        for (const field of config.score_fields) {
+        for (const field of [...config.score_fields, ...(config.custom_score_fields ?? [])]) {
           row[`grader_${i + 1}_${field}`] = g.scores[field] ?? null;
         }
       });
       return row;
     });
 
-    const csv = Papa.unparse(csvRows);
+    // Applicant text like "=HYPERLINK(...)" must not run as a formula in Sheets/Excel
+    const csv = toSafeCsv(csvRows);
 
     return new NextResponse(csv, {
       headers: {

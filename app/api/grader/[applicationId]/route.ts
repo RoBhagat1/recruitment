@@ -2,19 +2,20 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { initDb, getDb, getConfig } from '@/lib/db';
-import { validateGraderToken, notFound } from '@/lib/auth';
+import { getGraderForRequest, getRequestSession, unauthorized, notFound } from '@/lib/auth';
 
 export async function GET(
-  _req: NextRequest,
-  { params }: { params: Promise<{ token: string; applicationId: string }> }
+  req: NextRequest,
+  { params }: { params: Promise<{ applicationId: string }> }
 ) {
   try {
     await initDb();
-    const { token, applicationId } = await params;
+    const { applicationId } = await params;
     const appId = parseInt(applicationId, 10);
 
-    const grader = await validateGraderToken(token);
-    if (!grader) return notFound('Grader not found');
+    if (!getRequestSession(req)) return unauthorized();
+    const grader = await getGraderForRequest(req);
+    if (!grader) return notFound('Your Google account is not on the grader list for this round.');
 
     const db = getDb();
 

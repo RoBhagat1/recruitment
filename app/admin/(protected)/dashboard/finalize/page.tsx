@@ -14,7 +14,7 @@ interface ApplicationData {
 }
 
 interface NormalizationFactor {
-  graderId: number; graderName: string; rawMean: number; adjustment: number;
+  graderId: number; graderName: string; rawMean: number; rawSd?: number; adjustment: number;
 }
 
 interface DashboardData {
@@ -83,13 +83,14 @@ export default function FinalizePage() {
             <p className="text-sm font-semibold text-gray-700 mb-3">Grader Calibration Applied</p>
             <p className="text-xs text-gray-500 mb-3">
               Scores were normalized so that harder and easier graders are weighted equally.
-              Each grader&apos;s scores were shifted by the difference between their personal mean and the group mean.
+              Each score was compared to that grader&apos;s own average and spread (standard deviation), then put
+              back on the group&apos;s 1&ndash;5 scale. Harsh vs. easy graders and narrow vs. wide graders count the same.
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {data.normalizationFactors.map((f) => (
                 <div key={f.graderId} className="bg-gray-50 rounded-lg p-3 text-xs">
                   <p className="font-medium text-gray-800 truncate">{f.graderName}</p>
-                  <p className="text-gray-500 mt-0.5">Avg score: {f.rawMean.toFixed(2)}</p>
+                  <p className="text-gray-500 mt-0.5">Avg score: {f.rawMean.toFixed(2)}{f.rawSd !== undefined ? ` · spread ${f.rawSd.toFixed(2)}` : ''}</p>
                   <p className={`font-semibold mt-0.5 ${f.adjustment > 0.05 ? 'text-blue-600' : f.adjustment < -0.05 ? 'text-orange-600' : 'text-gray-500'}`}>
                     {f.adjustment > 0.05 ? `+${f.adjustment.toFixed(2)} (harder grader)` :
                      f.adjustment < -0.05 ? `${f.adjustment.toFixed(2)} (easier grader)` :
