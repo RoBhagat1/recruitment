@@ -51,6 +51,16 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: 'Each grader must have a name and email.' }, { status: 400 });
       }
     }
+    // Emails are unique in the graders table; a repeat would fail halfway
+    // through setup, after the old round was already wiped
+    const seenEmails = new Set<string>();
+    for (const g of graderInputs) {
+      const email = g.email.trim().toLowerCase();
+      if (seenEmails.has(email)) {
+        return NextResponse.json({ error: `${email} is listed twice. Each grader needs their own email.` }, { status: 400 });
+      }
+      seenEmails.add(email);
+    }
 
     // Parse CSV
     const csvText = await csvFile.text();
