@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
 
     const db = getDb();
     const result = await db.execute({
-      sql: `SELECT a.id as application_id, a.row_index, asgn.id as assignment_id, asgn.status
+      sql: `SELECT a.id as application_id, a.row_index, asgn.id as assignment_id, asgn.status, asgn.team
             FROM assignments asgn
             JOIN applications a ON a.id = asgn.application_id
             WHERE asgn.grader_id = ?
@@ -28,6 +28,7 @@ export async function GET(req: NextRequest) {
       assignmentId: r.assignment_id as number,
       rowIndex: r.row_index as number,
       status: r.status as string,
+      team: (r.team as string) ?? '',
     }));
 
     const completed = assignments.filter((a) => a.status === 'completed').length;

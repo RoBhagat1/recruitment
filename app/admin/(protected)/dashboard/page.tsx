@@ -12,19 +12,25 @@ import { CoffeeChatList } from '@/components/CoffeeChats';
 import type { CoffeeChat } from '@/lib/db';
 
 interface GraderProgress { id: number; name: string; email: string; total: number; completed: number }
-interface AssignmentData { assignmentId: number; graderId: number; graderName: string; status: string; scores: Record<string, number>; total: number | null; comment: string | null }
+interface AssignmentData { assignmentId: number; graderId: number; graderName: string; team: string; status: string; scores: Record<string, number>; total: number | null; comment: string | null }
 interface ApplicationData {
   id: number; rowIndex: number; fields: Record<string, string>;
   adminNote: string | null; finalScore: number | null; rank: number | null;
   assignments: AssignmentData[];
   average: number | null;
+  /** Teams this applicant applied to, and their live average for each */
+  teams: string[];
+  teamAverages: Record<string, number | null>;
   coffeeChats: CoffeeChat[];
   conflicts: string[];
 }
+interface TeamInfo { name: string; column: string | null; scoreFields: string[] }
 interface DashboardData {
   status: string; progress: { total: number; completed: number };
   graders: GraderProgress[]; applications: ApplicationData[];
   scoreFields: string[]; csvHeaders: string[];
+  /** [] when the round has no teams */
+  teams: TeamInfo[];
   graderInstructions: string | null;
   hiddenFields: string[];
   unmatchedCoffeeChats: CoffeeChat[];
@@ -36,6 +42,8 @@ export default function AdminDashboardPage() {
   const [sortBy, setSortBy] = useState<'rowIndex' | 'average'>('rowIndex');
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [topN, setTopN] = useState('');
+  const [teamTopN, setTeamTopN] = useState<Record<string, string>>({});
+  const [teamTab, setTeamTab] = useState<string>('');
   const [finalizing, setFinalizing] = useState(false);
   const [finalizeError, setFinalizeError] = useState('');
   const [resetting, setResetting] = useState(false);
@@ -152,8 +160,19 @@ export default function AdminDashboardPage() {
   };
 
   const handleFinalize = async (force = false) => {
-    const n = parseInt(topN, 10);
-    if (!n || n < 1) { setFinalizeError('Enter a valid number'); return; }
+    let n: number | Record<string, number>;
+    if (data && data.teams.length > 0) {
+      const byTeam: Record<string, number> = {};
+      for (const t of data.teams) {
+        const v = parseInt(teamTopN[t.name] ?? '', 10);
+        if (!v || v < 1) { setFinalizeError(`Enter how many to select for ${t.name}.`); return; }
+        byTeam[t.name] = v;
+      }
+      n = byTeam;
+    } else {
+      n = parseInt(topN, 10);
+      if (!n || n < 1) { setFinalizeError('Enter a valid number'); return; }
+    }
     setFinalizing(true);
     setFinalizeError('');
     let res: Response, json: { error?: string; incompleteCount?: number; shortCount?: number };
@@ -217,11 +236,25 @@ export default function AdminDashboardPage() {
     </div>
   );
 
-  const sorted = [...data.applications].sort((a, b) =>
-    sortBy === 'average'
-      ? (b.average ?? -1) - (a.average ?? -1)
-      : a.rowIndex - b.rowIndex
-  );
+  // With teams, a tab shows one team: its applicants, graders and averages
+  const hasTeams = data.teams.length > 0;
+  const team = hasTeams && data.teams.some((t) => t.name === teamTab) ? teamTab : '';
+  const scoreOf = (a: ApplicationData) =>
+    team ? a.teamAverages[team] ?? null
+      : hasTeams ? Math.max(-1, ...Object.values(a.teamAverages).map((v) => v ?? -1))
+      : a.average;
+  const fieldsFor = (a: AssignmentData) => data.teams.find((t) => t.name === a.team)?.scoreFields ?? data.scoreFields;
+  const sorted = data.applications
+    .filter((a) => !team || a.teams.includes(team))
+    .map((a) => (team ? { ...a, assignments: a.assignments.filter((x) => x.team === team) } : a))
+    .sort((a, b) =>
+      sortBy === 'average'
+        ? (scoreOf(b) ?? -1) - (scoreOf(a) ?? -1)
+        : a.rowIndex - b.rowIndex
+    );
+  // Applicants short of 2 graders on a team they applied to
+  const shortTeams = (a: ApplicationData) =>
+    (hasTeams ? a.teams : ['']).filter((t) => (!team || t === team) && a.assignments.filter((x) => x.team === t).length < 2);
 
   const contextFields = data.csvHeaders.filter((h) => !data.scoreFields.includes(h));
   const appOptions = data.applications
@@ -327,7 +360,7 @@ export default function AdminDashboardPage() {
         {/* Applications table */}
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between p-4 border-b border-gray-100">
-            <h2 className="font-semibold text-gray-800">Applications ({data.applications.length})</h2>
+            <h2 className="font-semibold text-gray-800">{team ? `${team} applicants` : 'Applications'} ({sorted.length})</h2>
             {linkError && <div className="mx-4 flex-1"><StatusBanner message={linkError} type="error" /></div>}
             <div className="flex items-center gap-2 text-sm">
               <span className="text-gray-500">Sort by:</span>
@@ -335,6 +368,16 @@ export default function AdminDashboardPage() {
               <button onClick={() => setSortBy('average')} className={`px-2 py-1 rounded ${sortBy === 'average' ? 'bg-indigo-100 text-indigo-700' : 'text-gray-500 hover:bg-gray-100'}`}>Score</button>
             </div>
           </div>
+          {hasTeams && (
+            <div role="tablist" aria-label="Team" className="flex gap-2 px-4 pt-3">
+              {[{ name: '', label: 'All' }, ...data.teams.map((t) => ({ name: t.name, label: t.name }))].map((t) => (
+                <button key={t.name} role="tab" aria-selected={team === t.name} onClick={() => setTeamTab(t.name)}
+                  className={`rounded-full px-3 py-1 text-sm border cursor-pointer ${team === t.name ? 'bg-uma-rust text-white border-uma-rust' : 'border-gray-300 text-gray-600 hover:text-gray-900'}`}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="divide-y divide-gray-100">
             {sorted.map((app) => (
               <div key={app.id}>
@@ -346,9 +389,13 @@ export default function AdminDashboardPage() {
                   <span className="flex-1 text-sm text-gray-700 truncate">
                     {applicantLabel(data.csvHeaders, app.fields, app.rowIndex)}
                   </span>
-                  {app.assignments.length < 2 && (
-                    <Badge label={app.assignments.length === 0 ? 'No graders' : '1 grader'} color="red" />
-                  )}
+                  {hasTeams && !team && (app.teams.length === 0
+                    ? <Badge label="No team" color="gray" />
+                    : app.teams.map((t) => <Badge key={t} label={t} color="blue" />))}
+                  {shortTeams(app).map((t) => {
+                    const n = app.assignments.filter((x) => x.team === t).length;
+                    return <Badge key={t || 'all'} label={`${!team && t ? `${t}: ` : ''}${n === 0 ? 'No graders' : '1 grader'}`} color="red" />;
+                  })}
                   {app.conflicts.length > 0 && (
                     <Badge label={`Conflict: ${app.conflicts.join(', ')}`} color="red" />
                   )}
@@ -357,11 +404,17 @@ export default function AdminDashboardPage() {
                     <Badge label={`☕ ${app.coffeeChats.filter((c) => c.kind !== 'info_session').length}`} color="yellow" />
                   )}
                   {app.assignments.map((a) => (
-                    <Badge key={a.assignmentId} label={`${a.graderName}: ${a.total !== null ? a.total : '–'}`} color={a.status === 'completed' ? 'green' : 'yellow'} />
+                    <Badge key={a.assignmentId} label={`${a.graderName}${hasTeams && !team ? ` (${a.team})` : ''}: ${a.total !== null ? a.total : '–'}`} color={a.status === 'completed' ? 'green' : 'yellow'} />
                   ))}
-                  <span className={`text-sm font-semibold w-16 text-right ${app.average !== null ? 'text-indigo-700' : 'text-gray-300'}`}>
-                    {app.average !== null ? app.average.toFixed(2) : '–'}
-                  </span>
+                  {hasTeams && !team ? (
+                    <span className="text-xs text-right text-gray-600 shrink-0">
+                      {app.teams.map((t) => `${t} ${app.teamAverages[t] != null ? app.teamAverages[t]!.toFixed(2) : '–'}`).join(' · ') || '–'}
+                    </span>
+                  ) : (
+                    <span className={`text-sm font-semibold w-16 text-right ${scoreOf(app) !== null ? 'text-indigo-700' : 'text-gray-300'}`}>
+                      {scoreOf(app) !== null ? scoreOf(app)!.toFixed(2) : '–'}
+                    </span>
+                  )}
                   <span className="text-gray-400 text-xs">{expanded.has(app.id) ? '▲' : '▼'}</span>
                 </button>
                 {expanded.has(app.id) && (
@@ -389,8 +442,8 @@ export default function AdminDashboardPage() {
                       {/* Score breakdown per grader */}
                       {app.assignments.map((a) => (
                         <div key={a.assignmentId} className="bg-white rounded-lg p-3 border border-gray-200">
-                          <p className="text-xs font-medium text-gray-700 mb-2">{a.graderName} — {a.status === 'completed' ? <span className="text-green-600">Done</span> : <span className="text-yellow-600">Pending</span>}</p>
-                          {data.scoreFields.map((field) => (
+                          <p className="text-xs font-medium text-gray-700 mb-2">{a.graderName}{a.team ? ` (${a.team})` : ''} — {a.status === 'completed' ? <span className="text-green-600">Done</span> : <span className="text-yellow-600">Pending</span>}</p>
+                          {fieldsFor(a).map((field) => (
                             <div key={field} className="flex justify-between text-xs py-0.5">
                               <span className="text-gray-500 truncate mr-2">{field}</span>
                               <span className="font-medium text-gray-800">{a.scores[field] ?? '–'}</span>
@@ -506,6 +559,19 @@ export default function AdminDashboardPage() {
           <Card className="p-6">
             <h2 className="font-semibold text-gray-800 mb-4">Finalize Results</h2>
             {finalizeError && <div className="mb-3"><StatusBanner message={finalizeError} type="error" /></div>}
+            {hasTeams ? (
+              <div className="flex flex-wrap items-center gap-4">
+                {data.teams.map((t) => (
+                  <label key={t.name} className="flex items-center gap-2 text-sm text-gray-600">
+                    {t.name}: top
+                    <input type="number" min="1" value={teamTopN[t.name] ?? ''} placeholder="N"
+                      onChange={(e) => setTeamTopN({ ...teamTopN, [t.name]: e.target.value })}
+                      className="w-20 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                  </label>
+                ))}
+                <Button onClick={() => handleFinalize(false)} loading={finalizing}>Finalize</Button>
+              </div>
+            ) : (
             <div className="flex items-center gap-3">
               <div className="flex items-center gap-2">
                 <label className="text-sm text-gray-600">Select top</label>
@@ -521,6 +587,7 @@ export default function AdminDashboardPage() {
               </div>
               <Button onClick={() => handleFinalize(false)} loading={finalizing}>Finalize</Button>
             </div>
+            )}
             {data.progress.completed < data.progress.total && (
               <p className="text-xs text-yellow-600 mt-2">
                 ⚠ {data.progress.total - data.progress.completed} assignments still pending — you can finalize anyway.

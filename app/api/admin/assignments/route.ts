@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
 
     // All assignments with application info
     const assignmentsResult = await db.execute(`
-      SELECT a.id as assignment_id, a.grader_id, a.status,
+      SELECT a.id as assignment_id, a.grader_id, a.status, a.team,
              app.id as application_id, app.row_index, app.fields
       FROM assignments a
       JOIN applications app ON app.id = a.application_id
@@ -46,6 +46,7 @@ export async function GET(req: NextRequest) {
           rowIndex: a.row_index as number,
           fields: JSON.parse(a.fields as string) as Record<string, string>,
           status: a.status as string,
+          team: (a.team as string) ?? '',
         })),
     }));
 
@@ -60,11 +61,18 @@ export async function GET(req: NextRequest) {
       if (!takenByApp.has(app)) takenByApp.set(app, new Set());
       takenByApp.get(app)!.add(t.grader_id as number);
     }
+    // ...and on the assignment's team (rounds with teams)
+    const teamRows = await db.execute(`SELECT grader_id, team FROM grader_teams`);
+    const onTeam = (graderId: number, team: string) =>
+      team === '' || teamRows.rows.some((t) => t.grader_id === graderId && t.team === team);
     const eligible: Record<number, number[]> = {};
     for (const a of assignmentsResult.rows) {
       if (a.status !== 'pending') continue;
       const busy = takenByApp.get(a.application_id as number) ?? new Set();
-      eligible[a.assignment_id as number] = gradersResult.rows.map((g) => g.id as number).filter((id) => !busy.has(id));
+      const team = (a.team as string) ?? '';
+      eligible[a.assignment_id as number] = gradersResult.rows
+        .map((g) => g.id as number)
+        .filter((id) => !busy.has(id) && onTeam(id, team));
     }
 
     return NextResponse.json({

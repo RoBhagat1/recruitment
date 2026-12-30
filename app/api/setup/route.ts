@@ -5,7 +5,8 @@ import { getDb, initDb, isSetupComplete } from '@/lib/db';
 import { parseCsv, type ParsedCsv } from '@/lib/csv';
 import { parseHiddenFields } from '@/lib/hiddenFields';
 import { matchCoffeeChats, detectChatColumns, matchInfoSessions, detectAttendanceColumns } from '@/lib/coffeeChats';
-import { assignGraders } from '@/lib/assignments';
+import { assignTeams, type TeamPlan } from '@/lib/assignments';
+import { parseTeams, allScoreFields, appliesTo, type TeamInput } from '@/lib/teams';
 import { generateToken, generateAdminToken } from '@/lib/tokens';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
 
@@ -111,6 +112,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'At least one scored column must be selected.' }, { status: 400 });
     }
 
+    // Optional teams: each team scores its own subset of questions with its
+    // own graders. The scored columns are then exactly the teams' questions.
+    let teams: TeamInput[] | null = null;
+    const teamsRaw = formData.get('teams');
+    if (typeof teamsRaw === 'string' && teamsRaw) {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(teamsRaw);
+      } catch {
+        return NextResponse.json({ error: 'Teams must be valid JSON.' }, { status: 400 });
+      }
+      const t = parseTeams(raw, parsed.headers, graderInputs.map((g: GraderInput) => g.email));
+      if (!t.ok) return NextResponse.json({ error: t.error }, { status: 400 });
+      teams = t.teams;
+      scoreFields = allScoreFields(teams);
+    }
+
     let hiddenRaw: unknown = undefined;
     try {
       const v = formData.get('hiddenFields');
@@ -137,6 +155,8 @@ export async function POST(req: NextRequest) {
     const adminToken = generateAdminToken();
 
     // Clear any stale data from a previous incomplete setup
+    await db.execute(`DELETE FROM results`);
+    await db.execute(`DELETE FROM grader_teams`);
     await db.execute(`DELETE FROM coffee_chats`);
     await db.execute(`DELETE FROM conflicts`);
     await db.execute(`DELETE FROM scores`);
@@ -146,9 +166,13 @@ export async function POST(req: NextRequest) {
 
     // Insert config
     await db.execute({
-      sql: `INSERT OR REPLACE INTO config (id, admin_token, status, csv_headers, score_fields, custom_score_fields, hidden_fields)
-            VALUES (1, ?, 'setup', ?, ?, ?, ?)`,
-      args: [adminToken, JSON.stringify(parsed.headers), JSON.stringify(scoreFields), JSON.stringify(customScoreFields), JSON.stringify(hidden.hidden)],
+      sql: `INSERT OR REPLACE INTO config (id, admin_token, status, csv_headers, score_fields, custom_score_fields, hidden_fields, teams)
+            VALUES (1, ?, 'setup', ?, ?, ?, ?, ?)`,
+      args: [
+        adminToken, JSON.stringify(parsed.headers), JSON.stringify(scoreFields), JSON.stringify(customScoreFields),
+        JSON.stringify(hidden.hidden),
+        teams ? JSON.stringify(teams.map(({ name, column, scoreFields }) => ({ name, column, scoreFields }))) : null,
+      ],
     });
 
     // Insert applications
@@ -197,20 +221,28 @@ export async function POST(req: NextRequest) {
       graderList.push({ name: g.name.trim(), email: g.email.trim().toLowerCase() });
     }
 
-    // Assign graders
-    let assignments;
-    try {
-      assignments = assignGraders(appIds, graderIds);
-    } catch (e: unknown) {
-      return NextResponse.json({ error: (e as Error).message }, { status: 400 });
-    }
-
-    for (const a of assignments) {
-      await db.execute({
-        sql: `INSERT INTO assignments (application_id, grader_id) VALUES (?, ?)`,
-        args: [a.applicationId, a.graderId],
-      });
-    }
+    // Assign graders: 2 per team an applicant applied to (one implicit team,
+    // with every grader and applicant, when the round has no teams)
+    const idByEmail = new Map(graderList.map((g, i) => [g.email, graderIds[i]]));
+    const plans: TeamPlan[] = teams
+      ? teams.map((t) => ({
+          team: t.name,
+          graderIds: t.graderEmails.map((e) => idByEmail.get(e)!),
+          applicationIds: appIds.filter((_, i) => appliesTo(parsed.rows[i], t)),
+        }))
+      : [{ team: '', graderIds, applicationIds: appIds }];
+    const { assignments, short } = assignTeams(plans);
+    const writes = [
+      ...(teams ?? []).flatMap((t) => t.graderEmails.map((e) => ({
+        sql: `INSERT INTO grader_teams (grader_id, team) VALUES (?, ?)`,
+        args: [idByEmail.get(e)!, t.name],
+      }))),
+      ...assignments.map((a) => ({
+        sql: `INSERT INTO assignments (application_id, grader_id, team) VALUES (?, ?, ?)`,
+        args: [a.applicationId, a.graderId, a.team],
+      })),
+    ];
+    if (writes.length > 0) await db.batch(writes, 'write');
 
     // Activate
     await db.execute(`UPDATE config SET status = 'active' WHERE id = 1`);
@@ -225,6 +257,8 @@ export async function POST(req: NextRequest) {
       graderCount: graderInputs.length,
       coffeeChats,
       infoSessions,
+      // Applicant/team pairs that couldn't get 2 different graders
+      shortAssignments: short.length,
     });
   } catch (e: unknown) {
     console.error('Setup error:', e);

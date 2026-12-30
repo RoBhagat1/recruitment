@@ -11,7 +11,7 @@ export type ReassignResult =
 // application never loses a grader.
 export async function reassignAssignment(db: Client, assignmentId: number, toGraderId?: number): Promise<ReassignResult> {
   const asgnResult = await db.execute({
-    sql: `SELECT id, application_id, grader_id, status FROM assignments WHERE id = ?`,
+    sql: `SELECT id, application_id, grader_id, status, team FROM assignments WHERE id = ?`,
     args: [assignmentId],
   });
   if (asgnResult.rows.length === 0) return { ok: false, status: 404, error: 'Assignment not found' };
@@ -20,6 +20,7 @@ export async function reassignAssignment(db: Client, assignmentId: number, toGra
 
   const applicationId = asgn.application_id as number;
   const fromGraderId = asgn.grader_id as number;
+  const team = (asgn.team as string) ?? '';
 
   const excluded = await db.execute({
     sql: `SELECT grader_id FROM assignments WHERE application_id = ?
@@ -28,15 +29,22 @@ export async function reassignAssignment(db: Client, assignmentId: number, toGra
   });
   const excludedIds = new Set(excluded.rows.map((r) => r.grader_id as number));
 
-  const allGraders = await db.execute(`
-    SELECT g.id, COUNT(a.id) as total
-    FROM graders g
-    LEFT JOIN assignments a ON a.grader_id = g.id
-    GROUP BY g.id
-    ORDER BY total ASC, g.id ASC
-  `);
+  // Only graders on this assignment's team (everyone, when the round has no teams)
+  const allGraders = await db.execute({
+    sql: `SELECT g.id, COUNT(a.id) as total
+          FROM graders g
+          LEFT JOIN assignments a ON a.grader_id = g.id
+          WHERE ? = '' OR EXISTS (SELECT 1 FROM grader_teams t WHERE t.grader_id = g.id AND t.team = ?)
+          GROUP BY g.id
+          ORDER BY total ASC, g.id ASC`,
+    args: [team, team],
+  });
   if (toGraderId !== undefined) {
-    if (!allGraders.rows.some((r) => r.id === toGraderId)) return { ok: false, status: 404, error: 'That grader is not in this round.' };
+    const exists = await db.execute({ sql: `SELECT 1 FROM graders WHERE id = ?`, args: [toGraderId] });
+    if (exists.rows.length === 0) return { ok: false, status: 404, error: 'That grader is not in this round.' };
+    if (!allGraders.rows.some((r) => r.id === toGraderId)) {
+      return { ok: false, status: 409, error: `That grader isn't on the ${team} team. Pick one of its graders.` };
+    }
     if (toGraderId === fromGraderId || excludedIds.has(toGraderId)) {
       return { ok: false, status: 409, error: 'That grader is already on this application or has a conflict with it. Pick someone else.' };
     }
@@ -63,7 +71,7 @@ export async function reassignAssignment(db: Client, assignmentId: number, toGra
                 AND NOT EXISTS (SELECT 1 FROM assignments WHERE application_id = ? AND grader_id = ?)`,
         args: [assignmentId, applicationId, newGraderId, applicationId, newGraderId],
       },
-      { sql: `INSERT INTO assignments (application_id, grader_id) SELECT ?, ? WHERE changes() > 0`, args: [applicationId, newGraderId] },
+      { sql: `INSERT INTO assignments (application_id, grader_id, team) SELECT ?, ?, ? WHERE changes() > 0`, args: [applicationId, newGraderId, team] },
     ],
     'write',
   );

@@ -14,6 +14,7 @@ interface AssignmentEntry {
   rowIndex: number;
   fields: Record<string, string>;
   status: string;
+  team: string;
 }
 
 interface GraderData {
@@ -157,6 +158,7 @@ export default function AssignmentsPage() {
                       <span className={`flex-1 text-sm truncate ${isDone ? 'text-gray-400' : 'text-gray-800'}`}>
                         {label}
                       </span>
+                      {a.team && <span className="text-xs text-gray-500 shrink-0">{a.team}</span>}
                       {isDone ? (
                         <Badge label="Done" color="green" />
                       ) : (

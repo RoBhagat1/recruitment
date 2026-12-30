@@ -13,6 +13,7 @@ interface Assignment {
   assignmentId: number;
   rowIndex: number;
   status: string;
+  team?: string;
 }
 
 interface GraderData {
@@ -90,7 +91,7 @@ export default function GraderHomePage() {
           <div className="divide-y divide-gray-100">
             {data.assignments.map((a) => (
               <div key={a.assignmentId} className="flex items-center justify-between p-4">
-                <span className="text-sm text-gray-700">Application #{a.rowIndex + 1}</span>
+                <span className="text-sm text-gray-700">Application #{a.rowIndex + 1}{a.team ? <span className="text-gray-500"> · {a.team}</span> : null}</span>
                 <div className="flex items-center gap-2">
                   <Badge label={a.status === 'completed' ? 'Done' : 'Pending'} color={a.status === 'completed' ? 'green' : 'yellow'} />
                   {a.status === 'pending' && (
