@@ -37,7 +37,7 @@ The app ranked everyone on one list, so the real decision happened outside it.
 |---|---|
 | Option A scoring (shared + own questions per team) | Rohan |
 | Grader pools per team, overlap allowed | Rohan |
-| An overlapping grader can grade the same applicant for two teams | Claude, approved in design |
+| ~~An overlapping grader can grade the same applicant for two teams~~ Changed while building: an overlapping grader grades a given applicant for **one** team only (a DB rebuild would cascade-delete scores) | Claude; to confirm with Rohan |
 | A conflict of interest covers all teams; swaps stay within the team | Claude, approved |
 | Custom questions (e.g. Demonstrated interest) are scored by every team | Claude, approved |
 | No-teams rounds keep working as one implicit team | Claude, approved |
@@ -55,14 +55,13 @@ The app ranked everyone on one list, so the real decision happened outside it.
 - `config.teams`: JSON list of `{ name, column, scoreFields }`, or null for
   no teams.
 - `grader_teams(grader_id, team)`: who grades for which team.
-- `assignments.team` (`''` without teams). Uniqueness becomes
-  (application, grader, team).
+- `assignments.team` (`''` without teams). Uniqueness stays (application, grader).
 - `results(application_id, team, final_score, rank)` replaces
   applications.final_score/rank. `config.team_top_n`: JSON map of team to N.
 - What a grader sees: their team's questions to score. Context is the
   unscored, unhidden columns, so other teams' questions never show.
-- Grading URLs carry the team (`/grade/<app>?team=Strategy`), because one
-  grader may hold two assignments for the same applicant.
+- Grading URLs stay `/grade/<app>`: a grader has at most one assignment per
+  applicant, and its team decides the questions.
 
 ## Left to the builder
 
