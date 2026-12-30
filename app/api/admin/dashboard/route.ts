@@ -3,6 +3,7 @@ export const runtime = 'nodejs';
 import { NextRequest, NextResponse } from 'next/server';
 import { initDb, getDb, getConfig, getAllCoffeeChats } from '@/lib/db';
 import { validateAdminRequest, unauthorized } from '@/lib/auth';
+import { teamsOf, appliesTo } from '@/lib/teams';
 
 export async function GET(req: NextRequest) {
   try {
@@ -46,7 +47,7 @@ export async function GET(req: NextRequest) {
     // Applications with scores
     const appsResult = await db.execute(`
       SELECT a.id, a.row_index, a.fields, a.admin_note, a.final_score, a.rank,
-             asgn.id as assignment_id, asgn.grader_id, asgn.status as asgn_status, asgn.comment as asgn_comment,
+             asgn.id as assignment_id, asgn.grader_id, asgn.status as asgn_status, asgn.comment as asgn_comment, asgn.team as asgn_team,
              g.name as grader_name
       FROM applications a
       LEFT JOIN assignments asgn ON asgn.application_id = a.id
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest) {
       id: number; rowIndex: number; fields: Record<string, string>;
       adminNote: string | null; finalScore: number | null; rank: number | null;
       assignments: Array<{
-        assignmentId: number; graderId: number; graderName: string;
+        assignmentId: number; graderId: number; graderName: string; team: string;
         status: string; scores: Record<string, number>; total: number | null; comment: string | null;
       }>;
       average: number | null;
@@ -105,6 +106,7 @@ export async function GET(req: NextRequest) {
           assignmentId,
           graderId: row.grader_id as number,
           graderName: row.grader_name as string,
+          team: (row.asgn_team as string) ?? '',
           status: row.asgn_status as string,
           scores,
           total,
@@ -119,17 +121,27 @@ export async function GET(req: NextRequest) {
     );
     const conflictsByApp: Record<number, string[]> = {};
     for (const r of conflictRows.rows) (conflictsByApp[r.application_id as number] ??= []).push(r.name as string);
-    const scoreFieldCount = (config?.score_fields ?? []).length + (config?.custom_score_fields ?? []).length;
+    const teams = config ? teamsOf(config) : [];
+    const customCount = (config?.custom_score_fields ?? []).length;
     const applications = Array.from(appMap.values()).map((app) => {
-      const allScores = app.assignments.flatMap((a) => Object.values(a.scores));
-      // Average once every grader on the application has scored it (usually 2;
-      // fewer if a conflict of interest left nobody to take over)
-      const expectedScores = scoreFieldCount * app.assignments.length;
-      const average =
-        allScores.length === expectedScores && expectedScores > 0
-          ? allScores.reduce((a, b) => a + b, 0) / expectedScores
+      // Per team: average once every grader on it has scored (usually 2; fewer
+      // if a conflict of interest left nobody to take over)
+      const teamAverages: Record<string, number | null> = {};
+      const applied = teams.filter((t) => appliesTo(app.fields, t));
+      for (const t of applied) {
+        const mine = app.assignments.filter((a) => a.team === t.name);
+        const allScores = mine.flatMap((a) => Object.values(a.scores));
+        const expected = (t.scoreFields.length + customCount) * mine.length;
+        teamAverages[t.name] = allScores.length === expected && expected > 0
+          ? allScores.reduce((a, b) => a + b, 0) / expected
           : null;
-      return { ...app, average, coffeeChats: chats.byApplication[app.id] ?? [], conflicts: conflictsByApp[app.id] ?? [] };
+      }
+      // One number for the list: the only team's average (or the round's, without teams)
+      const average = applied.length === 1 ? teamAverages[applied[0].name] : null;
+      return {
+        ...app, average, teamAverages, teams: applied.map((t) => t.name).filter(Boolean),
+        coffeeChats: chats.byApplication[app.id] ?? [], conflicts: conflictsByApp[app.id] ?? [],
+      };
     });
 
     return NextResponse.json({
@@ -138,6 +150,8 @@ export async function GET(req: NextRequest) {
       graders,
       applications,
       scoreFields: config?.score_fields ?? [],
+      // [] when the round has no teams
+      teams: (config?.teams ?? []).map((t) => ({ name: t.name, column: t.column, scoreFields: t.scoreFields })),
       csvHeaders: config?.csv_headers ?? [],
       normalizationFactors: config?.normalization_factors ?? null,
       topN: config?.top_n ?? null,

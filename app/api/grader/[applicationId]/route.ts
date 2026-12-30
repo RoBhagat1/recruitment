@@ -2,6 +2,7 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withoutHidden, forGraders } from '@/lib/hiddenFields';
+import { teamsOf, allScoreFields } from '@/lib/teams';
 import { initDb, getDb, getConfig, getCoffeeChats } from '@/lib/db';
 import { getGraderForRequest, getRequestSession, unauthorized, notFound } from '@/lib/auth';
 
@@ -22,7 +23,7 @@ export async function GET(
 
     // Verify this grader is assigned to this application
     const asgn = await db.execute({
-      sql: `SELECT id, comment FROM assignments WHERE grader_id = ? AND application_id = ?`,
+      sql: `SELECT id, comment, team FROM assignments WHERE grader_id = ? AND application_id = ?`,
       args: [grader.id, appId],
     });
     if (asgn.rows.length === 0) return notFound('Assignment not found');
@@ -75,17 +76,28 @@ export async function GET(
 
     const config = await getConfig();
 
+    // This grader's team decides what they score; other teams' questions are
+    // not shown, even as context
+    const teams = config ? teamsOf(config) : [];
+    const teamName = (asgn.rows[0].team as string) ?? '';
+    const team = teams.find((t) => t.name === teamName) ?? teams[0] ?? { name: '', column: null, scoreFields: [] };
+    const otherTeamsQuestions = allScoreFields(teams).filter((f) => !team.scoreFields.includes(f));
+    const visibleHeaders = (config?.csv_headers ?? []).filter(
+      (h) => !(config?.hidden_fields ?? []).includes(h) && !otherTeamsQuestions.includes(h)
+    );
+
     return NextResponse.json({
       applicationId: appId,
       assignmentId,
       rowIndex,
-      // Columns the admin hid never leave the server
-      fields: withoutHidden(fields, config?.csv_headers ?? [], config?.hidden_fields ?? []),
+      // Columns the admin hid, and other teams' questions, never leave the server
+      fields: withoutHidden(fields, visibleHeaders, []),
       existingScores,
       existingComment,
       graderProgress,
-      csvHeaders: (config?.csv_headers ?? []).filter((h) => !(config?.hidden_fields ?? []).includes(h)),
-      scoreFields: config?.score_fields ?? [],
+      csvHeaders: visibleHeaders,
+      team: team.name,
+      scoreFields: team.scoreFields,
       customScoreFields: config?.custom_score_fields ?? [],
       graderInstructions: config?.grader_instructions ?? null,
       // No contact details from the chat / info session sheets (see forGraders)

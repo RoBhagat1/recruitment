@@ -1,3 +1,4 @@
+import type { Team } from '@/lib/teams';
 import type { NormalizationFactor } from '@/lib/normalize';
 import { createClient, type Client, type ResultSet } from '@libsql/client';
 
@@ -87,6 +88,20 @@ const SCHEMA_STATEMENTS = [
     created_at INTEGER NOT NULL DEFAULT (unixepoch()),
     UNIQUE (application_id, grader_id)
   )`,
+  // Which team(s) each grader grades for (rounds with teams only)
+  `CREATE TABLE IF NOT EXISTS grader_teams (
+    grader_id INTEGER NOT NULL REFERENCES graders(id) ON DELETE CASCADE,
+    team TEXT NOT NULL,
+    UNIQUE (grader_id, team)
+  )`,
+  // Final score and rank per applicant per team ('' when the round has no teams)
+  `CREATE TABLE IF NOT EXISTS results (
+    application_id INTEGER NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+    team TEXT NOT NULL DEFAULT '',
+    final_score REAL,
+    rank INTEGER,
+    UNIQUE (application_id, team)
+  )`,
 ];
 
 // Create tables and run migrations once per server process. Every API route
@@ -124,6 +139,24 @@ async function createSchema(): Promise<void> {
   } catch {
     // Column already exists
   }
+  try {
+    // The team an assignment grades for ('' when the round has no teams)
+    await db.execute(`ALTER TABLE assignments ADD COLUMN team TEXT NOT NULL DEFAULT ''`);
+  } catch {
+    // Column already exists
+  }
+  for (const col of ['teams TEXT', 'team_top_n TEXT']) {
+    try {
+      await db.execute(`ALTER TABLE config ADD COLUMN ${col}`);
+    } catch {
+      // Column already exists
+    }
+  }
+  // Ranks from before per-team results lived on applications
+  await db.execute(
+    `INSERT OR IGNORE INTO results (application_id, team, final_score, rank)
+     SELECT id, '', final_score, rank FROM applications WHERE rank IS NOT NULL`
+  );
   try {
     // Columns hidden from graders (JSON list)
     await db.execute(`ALTER TABLE config ADD COLUMN hidden_fields TEXT`);
@@ -186,6 +219,8 @@ export async function getConfig() {
     grader_instructions: (row.grader_instructions as string | null) ?? null,
     top_n: row.top_n == null ? null : Number(row.top_n),
     hidden_fields: row.hidden_fields ? (JSON.parse(row.hidden_fields as string) as string[]) : [],
+    teams: row.teams ? (JSON.parse(row.teams as string) as Team[]) : null,
+    team_top_n: row.team_top_n ? (JSON.parse(row.team_top_n as string) as Record<string, number>) : {},
     created_at: row.created_at as number,
   };
 }

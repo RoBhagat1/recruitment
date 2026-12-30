@@ -2,6 +2,7 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { initDb, getDb, getConfig } from '@/lib/db';
+import { teamsOf } from '@/lib/teams';
 import { getGraderForRequest, getRequestSession, unauthorized, notFound } from '@/lib/auth';
 
 export async function POST(
@@ -29,7 +30,7 @@ export async function POST(
 
     // Verify assignment ownership
     const asgn = await db.execute({
-      sql: `SELECT id FROM assignments WHERE grader_id = ? AND application_id = ?`,
+      sql: `SELECT id, team FROM assignments WHERE grader_id = ? AND application_id = ?`,
       args: [grader.id, appId],
     });
     if (asgn.rows.length === 0) return notFound('Assignment not found');
@@ -52,8 +53,10 @@ export async function POST(
     const scores: Record<string, number> = body.scores ?? {};
     const comment: string = typeof body.comment === 'string' ? body.comment.trim() : '';
 
-    // CSV columns and custom questions are both scored
-    const scoreFields = [...config.score_fields, ...(config.custom_score_fields ?? [])];
+    // This grader's team's columns plus the custom questions are scored
+    const teams = teamsOf(config);
+    const team = teams.find((t) => t.name === ((asgn.rows[0].team as string) ?? '')) ?? teams[0];
+    const scoreFields = [...team.scoreFields, ...(config.custom_score_fields ?? [])];
 
     // Validate all score fields are present and valid
     for (const field of scoreFields) {
