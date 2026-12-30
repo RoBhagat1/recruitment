@@ -155,6 +155,8 @@ export async function POST(req: NextRequest) {
     const adminToken = generateAdminToken();
 
     // Clear any stale data from a previous incomplete setup
+    await db.execute(`DELETE FROM results`);
+    await db.execute(`DELETE FROM grader_teams`);
     await db.execute(`DELETE FROM coffee_chats`);
     await db.execute(`DELETE FROM conflicts`);
     await db.execute(`DELETE FROM scores`);

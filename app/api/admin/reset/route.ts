@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     // Delete all data in reverse dependency order, in one transaction, so a
     // failure partway never leaves a half-deleted round
     await db.batch(
-      ['coffee_chats', 'conflicts', 'scores', 'assignments', 'graders', 'applications', 'config']
+      ['results', 'grader_teams', 'coffee_chats', 'conflicts', 'scores', 'assignments', 'graders', 'applications', 'config']
         .map((table) => `DELETE FROM ${table}`),
       'write',
     );

@@ -45,11 +45,13 @@ export async function POST(
     const result = await reassignAssignment(db, asgn.rows[0].id as number);
     if (!result.ok && result.noReplacement) {
       // Nobody else is free: take it off this grader's list if the application
-      // still has another grader. Never leave an application with no graders.
+      // still has another grader on the same team. Never leave an application
+      // with no graders on a team it applied to.
       const del = await db.execute({
         sql: `DELETE FROM assignments WHERE id = ? AND status = 'pending'
-                AND EXISTS (SELECT 1 FROM assignments o WHERE o.application_id = ? AND o.id != ?)`,
-        args: [asgn.rows[0].id as number, appId, asgn.rows[0].id as number],
+                AND EXISTS (SELECT 1 FROM assignments o WHERE o.application_id = ? AND o.id != ?
+                            AND o.team = (SELECT team FROM assignments WHERE id = ?))`,
+        args: [asgn.rows[0].id as number, appId, asgn.rows[0].id as number, asgn.rows[0].id as number],
       });
       if (del.rowsAffected > 0) return NextResponse.json({ success: true, reassigned: false });
     }

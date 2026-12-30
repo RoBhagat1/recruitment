@@ -152,10 +152,13 @@ async function createSchema(): Promise<void> {
       // Column already exists
     }
   }
-  // Ranks from before per-team results lived on applications
+  // Ranks from before per-team results lived on applications. Copy them only
+  // for a round the per-team finalize never ran on (it always sets
+  // team_top_n), so a re-finalize can't bring back a stale rank.
   await db.execute(
     `INSERT OR IGNORE INTO results (application_id, team, final_score, rank)
-     SELECT id, '', final_score, rank FROM applications WHERE rank IS NOT NULL`
+     SELECT id, '', final_score, rank FROM applications
+     WHERE rank IS NOT NULL AND NOT EXISTS (SELECT 1 FROM config WHERE team_top_n IS NOT NULL)`
   );
   try {
     // Columns hidden from graders (JSON list)
