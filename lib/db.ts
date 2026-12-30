@@ -214,7 +214,7 @@ export async function getConfig() {
       ? (JSON.parse(row.custom_score_fields as string) as string[])
       : [],
     normalization_factors: row.normalization_factors
-      ? (JSON.parse(row.normalization_factors as string) as NormalizationFactor[])
+      ? (JSON.parse(row.normalization_factors as string) as NormalizationFactor[] | Record<string, NormalizationFactor[]>)
       : null,
     grader_instructions: (row.grader_instructions as string | null) ?? null,
     top_n: row.top_n == null ? null : Number(row.top_n),
