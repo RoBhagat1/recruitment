@@ -27,13 +27,18 @@ export const IMPLICIT_TEAM = (scoreFields: string[]): Team => ({ name: '', colum
 const APPLYING = /applying (?:to|for) (?:the )?(.+?)(?: team)?\??$/i;
 const NUMBERED = /^\s*(\d+)[a-z]?\)/i;
 
+const YES_NO = /^\s*(yes|no|y|n)\b/i;
+
 /** Suggest teams from the headers: Yes/No "applying to X" columns, and each
- *  team's numbered question block. The admin confirms or edits these. */
-export function detectTeams(headers: string[]): DetectedTeam[] {
+ *  team's numbered question block. The admin confirms or edits these. With
+ *  rows, a column only counts if its answers are Yes/No (so an essay like
+ *  "Why are you applying to UMA?" isn't mistaken for a team). */
+export function detectTeams(headers: string[], rows?: Record<string, string>[]): DetectedTeam[] {
   const teams: DetectedTeam[] = [];
+  const yesNo = (h: string) => !rows || rows.every((r) => !(r[h] ?? '').trim() || YES_NO.test(r[h]));
   for (const h of headers) {
     const m = h.trim().match(APPLYING);
-    if (m && !teams.some((t) => t.name.toLowerCase() === m[1].trim().toLowerCase())) {
+    if (m && yesNo(h) && !teams.some((t) => t.name.toLowerCase() === m[1].trim().toLowerCase())) {
       teams.push({ name: m[1].trim(), column: h, questions: [] });
     }
   }
@@ -79,6 +84,7 @@ export function parseTeams(
   for (const t of raw) {
     const name = typeof t?.name === 'string' ? t.name.trim() : '';
     if (!name) return { ok: false, error: 'Every team needs a name.' };
+    if (['__proto__', 'constructor', 'prototype'].includes(name.toLowerCase())) return { ok: false, error: `"${name}" can't be a team name.` };
     if (teams.some((x) => x.name.toLowerCase() === name.toLowerCase())) return { ok: false, error: `There are two teams called "${name}".` };
     if (typeof t.column !== 'string' || !headers.includes(t.column)) {
       return { ok: false, error: `${name}: pick the "Are you applying to ${name}?" column.` };

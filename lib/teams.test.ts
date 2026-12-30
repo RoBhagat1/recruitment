@@ -83,3 +83,19 @@ test('parseTeams validates names, columns, questions and graders', () => {
   assert.equal(bad([{ name: 'S', column: 'S?', scoreFields: ['Why'], graderEmails: ['a@x.edu', 'zz@x.edu'] }]), false); // not a grader
   assert.equal(bad([{ name: 'S', column: 'S?', scoreFields: ['Why'], graderEmails: graders }, { name: 's', column: 'E?', scoreFields: ['Why'], graderEmails: graders }]), false); // duplicate name
 });
+
+test('an essay that mentions "applying to" is not a team: team columns hold Yes/No answers', () => {
+  const headers = ['Name', 'Why are you applying to UMA?', 'Are you applying to Strategy?'];
+  const rows = [
+    { Name: 'A', 'Why are you applying to UMA?': 'I love marketing and want to grow.', 'Are you applying to Strategy?': 'Yes' },
+    { Name: 'B', 'Why are you applying to UMA?': 'Friends recommended it.', 'Are you applying to Strategy?': '' },
+  ];
+  assert.deepEqual(detectTeams(headers, rows).map((t) => t.name), ['Strategy']);
+  assert.deepEqual(detectTeams(headers).map((t) => t.name), ['UMA', 'Strategy']); // headers alone can't tell
+});
+
+test('team names that clash with object internals are refused', () => {
+  for (const name of ['__proto__', 'constructor', 'prototype']) {
+    assert.equal(parseTeams([{ name, column: 'S?', scoreFields: ['Why'], graderEmails: ['a@x.edu', 'b@x.edu'] }], ['Why', 'S?'], ['a@x.edu', 'b@x.edu']).ok, false);
+  }
+});

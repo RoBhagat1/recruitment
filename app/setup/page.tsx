@@ -61,7 +61,7 @@ export default function SetupPage() {
       setPreviewRows(parsed.rows.slice(0, 3));
       setRowCount(parsed.rows.length);
       setAllRows(parsed.rows);
-      const found = detectTeams(fields);
+      const found = detectTeams(fields, parsed.rows);
       setDetected(found);
       setUseTeams(found.length > 0);
       setTeams([]);
