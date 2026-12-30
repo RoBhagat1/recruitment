@@ -37,7 +37,7 @@ The app ranked everyone on one list, so the real decision happened outside it.
 |---|---|
 | Option A scoring (shared + own questions per team) | Rohan |
 | Grader pools per team, overlap allowed | Rohan |
-| ~~An overlapping grader can grade the same applicant for two teams~~ Changed while building: an overlapping grader grades a given applicant for **one** team only (a DB rebuild would cascade-delete scores) | Claude; to confirm with Rohan |
+| ~~An overlapping grader can grade the same applicant for two teams~~ Changed while building: an overlapping grader grades a given applicant for **one** team only (a DB rebuild would cascade-delete scores) | Claude; Rohan approved 12/29 ("its fine if every person only grading for 1 team") |
 | A conflict of interest covers all teams; swaps stay within the team | Claude, approved |
 | Custom questions (e.g. Demonstrated interest) are scored by every team | Claude, approved |
 | No-teams rounds keep working as one implicit team | Claude, approved |
