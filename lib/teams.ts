@@ -1,0 +1,98 @@
+// Teams: applicants apply to one or more teams (e.g. Strategy, Events, Design),
+// each with its own questions and graders. A round without teams has one
+// implicit team, named '', holding every scored column, grader and applicant,
+// so the rest of the app can always work per team.
+
+export interface Team {
+  name: string;
+  /** The Yes/No "Are you applying to …?" column; null for the implicit team */
+  column: string | null;
+  /** CSV columns this team's graders score (custom questions are added on top) */
+  scoreFields: string[];
+}
+
+export interface TeamInput extends Team {
+  graderEmails: string[];
+}
+
+export interface DetectedTeam {
+  name: string;
+  column: string;
+  /** The team's own numbered question block ("1) … UMA Strategy Team", "2) …", …) */
+  questions: string[];
+}
+
+export const IMPLICIT_TEAM = (scoreFields: string[]): Team => ({ name: '', column: null, scoreFields });
+
+const APPLYING = /applying (?:to|for) (?:the )?(.+?)(?: team)?\??$/i;
+const NUMBERED = /^\s*(\d+)[a-z]?\)/i;
+
+/** Suggest teams from the headers: Yes/No "applying to X" columns, and each
+ *  team's numbered question block. The admin confirms or edits these. */
+export function detectTeams(headers: string[]): DetectedTeam[] {
+  const teams: DetectedTeam[] = [];
+  for (const h of headers) {
+    const m = h.trim().match(APPLYING);
+    if (m && !teams.some((t) => t.name.toLowerCase() === m[1].trim().toLowerCase())) {
+      teams.push({ name: m[1].trim(), column: h, questions: [] });
+    }
+  }
+  // A block starts at a "1)" question naming the team and runs through the
+  // numbered questions after it
+  let current: DetectedTeam | null = null;
+  for (const h of headers) {
+    const num = h.match(NUMBERED);
+    if (!num) { current = null; continue; }
+    if (num[1] === '1') {
+      current = teams.find((t) => new RegExp(`\\b${t.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(h)) ?? null;
+    }
+    if (current) current.questions.push(h);
+  }
+  return teams;
+}
+
+/** Did this applicant apply to this team? */
+export function appliesTo(fields: Record<string, string>, team: Team): boolean {
+  if (team.column === null) return true;
+  return /^\s*yes/i.test(fields[team.column] ?? '');
+}
+
+/** The round's teams: the stored ones, or the implicit team. */
+export function teamsOf(config: { teams: Team[] | null; score_fields: string[] }): Team[] {
+  return config.teams && config.teams.length > 0 ? config.teams : [IMPLICIT_TEAM(config.score_fields)];
+}
+
+/** Every column any team scores. */
+export function allScoreFields(teams: Team[]): string[] {
+  return [...new Set(teams.flatMap((t) => t.scoreFields))];
+}
+
+/** Validate the Teams step of setup. */
+export function parseTeams(
+  raw: unknown,
+  headers: string[],
+  graderEmails: string[],
+): { ok: true; teams: TeamInput[] } | { ok: false; error: string } {
+  if (!Array.isArray(raw) || raw.length === 0) return { ok: false, error: 'Teams must be a non-empty list.' };
+  const graders = new Set(graderEmails.map((e) => e.trim().toLowerCase()));
+  const teams: TeamInput[] = [];
+  for (const t of raw) {
+    const name = typeof t?.name === 'string' ? t.name.trim() : '';
+    if (!name) return { ok: false, error: 'Every team needs a name.' };
+    if (teams.some((x) => x.name.toLowerCase() === name.toLowerCase())) return { ok: false, error: `There are two teams called "${name}".` };
+    if (typeof t.column !== 'string' || !headers.includes(t.column)) {
+      return { ok: false, error: `${name}: pick the "Are you applying to ${name}?" column.` };
+    }
+    const fields = Array.isArray(t.scoreFields) ? t.scoreFields : [];
+    if (fields.length === 0) return { ok: false, error: `${name}: pick at least one question to score.` };
+    const unknown = fields.find((f: unknown) => typeof f !== 'string' || !headers.includes(f));
+    if (unknown !== undefined) return { ok: false, error: `${name}: there's no column called "${unknown}".` };
+    if (fields.includes(t.column)) return { ok: false, error: `${name}: the Yes/No column can't also be a scored question.` };
+    const emails = [...new Set((Array.isArray(t.graderEmails) ? t.graderEmails : []).map((e: unknown) => String(e).trim().toLowerCase()))] as string[];
+    const stranger = emails.find((e) => !graders.has(e));
+    if (stranger) return { ok: false, error: `${name}: ${stranger} isn't on the grader list.` };
+    if (emails.length < 2) return { ok: false, error: `${name}: needs at least 2 graders, so each applicant gets two independent reads.` };
+    teams.push({ name, column: t.column, scoreFields: [...new Set(fields as string[])], graderEmails: emails });
+  }
+  return { ok: true, teams };
+}
