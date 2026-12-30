@@ -2,13 +2,18 @@
 
 import { useState, useCallback } from 'react';
 import { parseCsv } from '@/lib/csv';
+import { detectTeams, appliesTo, type DetectedTeam } from '@/lib/teams';
 import Button from '@/components/ui/Button';
 import Card from '@/components/ui/Card';
 import StatusBanner from '@/components/StatusBanner';
 
 interface GraderInput { name: string; email: string }
 
-type Step = 'upload' | 'configure' | 'graders' | 'confirm' | 'done';
+type Step = 'upload' | 'configure' | 'graders' | 'teams' | 'confirm' | 'done';
+const STEPS = ['upload', 'configure', 'graders', 'teams', 'confirm'] as const;
+const STEP_LABELS = ['Upload CSV', 'Configure', 'Graders', 'Teams', 'Confirm'];
+
+interface TeamDraft { name: string; column: string; scoreFields: Set<string>; graders: Set<string> }
 
 export default function SetupPage() {
   const [step, setStep] = useState<Step>('upload');
@@ -25,10 +30,15 @@ export default function SetupPage() {
   const [graderError, setGraderError] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<{ adminUrl: string; graderUrl: string; graders: GraderInput[]; coffeeChats?: { total: number; matched: number }; infoSessions?: { total: number; matched: number } } | null>(null);
+  const [result, setResult] = useState<{ shortAssignments?: number; adminUrl: string; graderUrl: string; graders: GraderInput[]; coffeeChats?: { total: number; matched: number }; infoSessions?: { total: number; matched: number } } | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [rowCount, setRowCount] = useState(0);
+  const [allRows, setAllRows] = useState<Record<string, string>[]>([]);
+  const [detected, setDetected] = useState<DetectedTeam[]>([]);
+  const [useTeams, setUseTeams] = useState(false);
+  const [teams, setTeams] = useState<TeamDraft[]>([]);
+  const [teamError, setTeamError] = useState('');
 
   const handleFile = useCallback((file: File) => {
     if (!file.name.endsWith('.csv')) { setError('Please upload a .csv file'); return; }
@@ -50,8 +60,20 @@ export default function SetupPage() {
       setHeaders(fields);
       setPreviewRows(parsed.rows.slice(0, 3));
       setRowCount(parsed.rows.length);
-      // Default: all fields are scored
-      setScoreFields(new Set(fields));
+      setAllRows(parsed.rows);
+      const found = detectTeams(fields);
+      setDetected(found);
+      setUseTeams(found.length > 0);
+      setTeams([]);
+      // Default: every column is scored. With teams, only the teams' questions
+      // and other free-response answers (long text on average) are; name,
+      // email, year etc. start as context.
+      const longAnswers = (f: string) => {
+        const vals = parsed.rows.map((r) => (r[f] ?? '').trim()).filter(Boolean);
+        return vals.length > 0 && vals.reduce((n, v) => n + v.length, 0) / vals.length >= 100;
+      };
+      setScoreFields(new Set(found.length === 0 ? fields : fields.filter((f) =>
+        !found.some((t) => t.column === f) && (found.some((t) => t.questions.includes(f)) || longAnswers(f)))));
       setHiddenFields(new Set());
       setStep('configure');
     };
@@ -82,6 +104,70 @@ export default function SetupPage() {
     }
     setGraderError('');
     setGraders(parsed);
+    // Suggest teams the first time; keep the admin's edits after that, dropping
+    // removed graders and columns no longer scored
+    const emailSet = new Set(parsed.map((g) => g.email.toLowerCase()));
+    setTeams((prev) => prev.length > 0
+      ? prev.map((t) => ({
+          ...t,
+          scoreFields: new Set([...t.scoreFields].filter((f) => scoreFields.has(f))),
+          graders: new Set([...t.graders].filter((e) => emailSet.has(e))),
+        }))
+      : detected.map((t) => ({
+          name: t.name,
+          column: t.column,
+          // Shared questions (in no team's block) plus this team's own block
+          scoreFields: new Set([...scoreFields].filter((f) =>
+            !teamColumns.has(f) && (t.questions.includes(f) || !detected.some((o) => o.questions.includes(f))))),
+          graders: new Set<string>(),
+        })));
+    setStep('teams');
+  };
+
+  // "Are you applying to X?" columns are never questions to score
+  const teamColumns = new Set([...detected.map((t) => t.column), ...teams.map((t) => t.column)]);
+  const scoredList = Array.from(scoreFields).filter((f) => !teamColumns.has(f));
+  const updateTeam = (i: number, change: Partial<TeamDraft>) =>
+    setTeams(teams.map((t, j) => (j === i ? { ...t, ...change } : t)));
+  const toggle = (set: Set<string>, v: string) => { const n = new Set(set); if (n.has(v)) n.delete(v); else n.add(v); return n; };
+  const applicantsIn = (t: TeamDraft) => allRows.filter((r) => appliesTo(r, { name: t.name, column: t.column, scoreFields: [] })).length;
+  const noTeam = useTeams ? allRows.filter((r) => !teams.some((t) => appliesTo(r, { name: t.name, column: t.column, scoreFields: [] }))).length : 0;
+  // A grader reads a given applicant for one team only, so someone who applied
+  // to several teams needs 2 different graders per team. For every group of
+  // teams an applicant applied to, those teams together need 2 graders per team.
+  const shortGroups = (() => {
+    if (!useTeams) return [];
+    const counts = new Map<string, { teams: string[]; have: number; need: number; applicants: number }>();
+    for (const r of allRows) {
+      const mine = teams.filter((t) => t.column && appliesTo(r, { name: t.name, column: t.column, scoreFields: [] }));
+      for (let mask = 1; mask < 1 << mine.length; mask++) {
+        const group = mine.filter((_, i) => mask & (1 << i));
+        if (group.length < 2) continue;
+        const have = new Set(group.flatMap((t) => [...t.graders])).size;
+        if (have >= 2 * group.length) continue;
+        const key = group.map((t) => t.name).join(' + ');
+        const c = counts.get(key) ?? { teams: group.map((t) => t.name), have, need: 2 * group.length, applicants: 0 };
+        c.applicants++;
+        counts.set(key, c);
+      }
+    }
+    return [...counts.values()];
+  })();
+  const gradersOnNoTeam = useTeams ? graders.filter((g) => !teams.some((t) => t.graders.has(g.email.toLowerCase()))) : [];
+
+  const checkTeams = () => {
+    if (useTeams) {
+      if (teams.length === 0) { setTeamError('Add a team, or grade everyone on the same questions.'); return; }
+      const names = teams.map((t) => t.name.trim().toLowerCase());
+      for (const t of teams) {
+        if (!t.name.trim()) { setTeamError('Every team needs a name.'); return; }
+        if (names.filter((n) => n === t.name.trim().toLowerCase()).length > 1) { setTeamError(`There are two teams called "${t.name}".`); return; }
+        if (!t.column) { setTeamError(`${t.name}: pick the column that says who applied.`); return; }
+        if (t.scoreFields.size === 0) { setTeamError(`${t.name}: tick at least one question to score.`); return; }
+        if (t.graders.size < 2) { setTeamError(`${t.name}: pick at least 2 graders, so each applicant gets two reads.`); return; }
+      }
+    }
+    setTeamError('');
     setStep('confirm');
   };
 
@@ -97,6 +183,14 @@ export default function SetupPage() {
       fd.append('graders', JSON.stringify(graders));
       fd.append('scoreFields', JSON.stringify(Array.from(scoreFields)));
       fd.append('hiddenFields', JSON.stringify(Array.from(hiddenFields)));
+      if (useTeams) {
+        fd.append('teams', JSON.stringify(teams.map((t) => ({
+          name: t.name.trim(),
+          column: t.column,
+          scoreFields: scoredList.filter((f) => t.scoreFields.has(f)),
+          graderEmails: graders.map((g) => g.email.toLowerCase()).filter((e) => t.graders.has(e)),
+        }))));
+      }
       const validCustomFields = customFields.map((f) => f.trim()).filter(Boolean);
       if (validCustomFields.length > 0) {
         fd.append('customScoreFields', JSON.stringify(validCustomFields));
@@ -131,18 +225,18 @@ export default function SetupPage() {
         {/* Step indicators */}
         {step !== 'done' && (
           <div className="flex items-center justify-center gap-2 mb-8 text-sm">
-            {(['upload', 'configure', 'graders', 'confirm'] as const).map((s, i) => (
+            {STEPS.map((s, i) => (
               <div key={s} className="flex items-center gap-2">
                 <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold
                   ${step === s ? 'bg-indigo-600 text-white' :
-                    ['upload', 'configure', 'graders', 'confirm'].indexOf(step) > i
+                    (STEPS as readonly string[]).indexOf(step) > i
                       ? 'bg-green-500 text-white' : 'bg-gray-200 text-gray-500'}`}>
-                  {['upload', 'configure', 'graders', 'confirm'].indexOf(step) > i ? '✓' : i + 1}
+                  {(STEPS as readonly string[]).indexOf(step) > i ? '✓' : i + 1}
                 </div>
                 <span className={step === s ? 'text-indigo-600 font-medium' : 'text-gray-400'}>
-                  {['Upload CSV', 'Configure', 'Graders', 'Confirm'][i]}
+                  {STEP_LABELS[i]}
                 </span>
-                {i < 3 && <span className="text-gray-300">→</span>}
+                {i < STEPS.length - 1 && <span className="text-gray-300">→</span>}
               </div>
             ))}
           </div>
@@ -299,6 +393,96 @@ export default function SetupPage() {
           </Card>
         )}
 
+        {/* Step: Teams */}
+        {step === 'teams' && (
+          <Card className="p-6">
+            <h2 className="text-lg font-semibold mb-1">Teams</h2>
+            <p className="text-gray-500 text-sm mb-4">
+              Each team&apos;s graders score only that team&apos;s applicants, on that team&apos;s questions, and each team gets its own ranking.
+              Someone who applied to two teams is graded and ranked separately for each.
+            </p>
+            <div role="radiogroup" aria-label="Grade by team?" className="flex gap-2 mb-5 text-sm">
+              {[{ v: true, label: 'Grade by team' }, { v: false, label: 'Everyone on the same questions' }].map((o) => (
+                <button key={String(o.v)} type="button" role="radio" aria-checked={useTeams === o.v}
+                  onClick={() => setUseTeams(o.v)}
+                  className={`rounded-full px-4 py-1.5 border cursor-pointer ${useTeams === o.v ? 'bg-uma-rust text-white border-uma-rust' : 'border-gray-300 text-gray-600 hover:text-gray-900'}`}>
+                  {o.label}
+                </button>
+              ))}
+            </div>
+
+            {useTeams && detected.length === 0 && teams.length === 0 && (
+              <p className="text-sm text-gray-500 mb-4">No &quot;Are you applying to …?&quot; columns found in this CSV. Add teams by hand below.</p>
+            )}
+
+            {useTeams && (
+              <div className="space-y-4 mb-4">
+                {teams.map((t, i) => (
+                  <div key={i} className="rounded-xl border border-gray-200 p-4">
+                    <div className="flex items-center gap-3 mb-3">
+                      <input value={t.name} onChange={(e) => updateTeam(i, { name: e.target.value })} aria-label="Team name"
+                        placeholder="Team name" className="font-semibold text-gray-900 border-b border-gray-300 focus:outline-none focus:border-uma-rust px-1 py-0.5 w-40" />
+                      <span className="text-sm text-gray-500">{applicantsIn(t)} applicant{applicantsIn(t) !== 1 ? 's' : ''}</span>
+                      <button type="button" onClick={() => setTeams(teams.filter((_, j) => j !== i))}
+                        className="ml-auto text-sm text-gray-400 hover:text-red-600 cursor-pointer">Remove team</button>
+                    </div>
+                    <label className="block text-xs font-medium text-gray-600 mb-1">Who applied: a &quot;Yes&quot; in</label>
+                    <select value={t.column} onChange={(e) => updateTeam(i, { column: e.target.value })}
+                      className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm mb-3">
+                      <option value="">Pick a column</option>
+                      {headers.map((h) => <option key={h} value={h}>{h}</option>)}
+                    </select>
+                    <p className="text-xs font-medium text-gray-600 mb-1">Questions this team scores</p>
+                    <div className="space-y-1 mb-3 max-h-56 overflow-y-auto">
+                      {scoredList.map((f) => (
+                        <label key={f} className="flex items-start gap-2 text-sm text-gray-700 cursor-pointer">
+                          <input type="checkbox" className="mt-1" checked={t.scoreFields.has(f)} onChange={() => updateTeam(i, { scoreFields: toggle(t.scoreFields, f) })} />
+                          <span className="line-clamp-2">{f}</span>
+                        </label>
+                      ))}
+                      {customFields.filter((c) => c.trim()).map((c) => (
+                        <p key={c} className="text-sm text-gray-500 pl-6">{c.trim()} (added question, every team scores it)</p>
+                      ))}
+                    </div>
+                    <p className="text-xs font-medium text-gray-600 mb-1">Graders</p>
+                    <div className="flex flex-wrap gap-2">
+                      {graders.map((g) => {
+                        const e = g.email.toLowerCase(), on = t.graders.has(e);
+                        return (
+                          <button key={e} type="button" aria-pressed={on} onClick={() => updateTeam(i, { graders: toggle(t.graders, e) })}
+                            className={`rounded-full px-3 py-1 text-sm border cursor-pointer ${on ? 'bg-uma-rust text-white border-uma-rust' : 'border-gray-300 text-gray-600 hover:text-gray-900'}`}>
+                            {g.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                <button type="button" onClick={() => setTeams([...teams, { name: '', column: '', scoreFields: new Set(), graders: new Set() }])}
+                  className="text-uma-rust text-sm hover:underline cursor-pointer">+ Add team</button>
+                {noTeam > 0 && (
+                  <p className="text-sm text-gray-600">{noTeam} applicant{noTeam !== 1 ? 's' : ''} didn&apos;t say yes to any team and won&apos;t be graded.</p>
+                )}
+{shortGroups.map((g) => (
+                  <p key={g.teams.join('+')} className="text-sm text-red-700 bg-red-50 rounded-lg p-2">
+                    {g.applicants} applicant{g.applicants !== 1 ? 's' : ''} applied to {g.teams.join(' + ')}, but those teams only have {g.have} different
+                    graders between them, and they need {g.need} (2 per team, and a grader reads each applicant for one team only).
+                    Some will get just 1 grader on a team. Add graders to these teams, or share fewer graders between them.
+                  </p>
+                ))}
+                {gradersOnNoTeam.length > 0 && (
+                  <p className="text-sm text-gray-600">Not on any team yet: {gradersOnNoTeam.map((g) => g.name).join(', ')}. They won&apos;t get applications.</p>
+                )}
+              </div>
+            )}
+            {teamError && <p className="text-red-600 text-sm mb-2">{teamError}</p>}
+            <div className="flex justify-between mt-4">
+              <Button variant="secondary" onClick={() => setStep('graders')}>Back</Button>
+              <Button onClick={checkTeams}>Continue →</Button>
+            </div>
+          </Card>
+        )}
+
         {/* Step: Confirm */}
         {step === 'confirm' && (
           <Card className="p-6">
@@ -326,11 +510,31 @@ export default function SetupPage() {
                 <span className="text-gray-600">Graders</span>
                 <span className="font-semibold">{graders.length}</span>
               </div>
-              <div className="flex justify-between p-3 bg-gray-50 rounded-lg">
-                <span className="text-gray-600">Assignments per grader (approx.)</span>
-                <span className="font-semibold">~{Math.round(rowCount * 2 / graders.length)}</span>
-              </div>
+              {useTeams ? teams.map((t) => (
+                <div key={t.name} className="flex justify-between p-3 bg-gray-50 rounded-lg">
+                  <span className="text-gray-600">{t.name}</span>
+                  <span className="font-semibold text-right">
+                    {applicantsIn(t)} applicants · {t.graders.size} graders · {t.scoreFields.size} questions · ~{Math.round(applicantsIn(t) * 2 / Math.max(1, t.graders.size))} each
+                  </span>
+                </div>
+              )) : (
+                <div className="flex justify-between p-3 bg-gray-50 rounded-lg">
+                  <span className="text-gray-600">Assignments per grader (approx.)</span>
+                  <span className="font-semibold">~{Math.round(rowCount * 2 / graders.length)}</span>
+                </div>
+              )}
             </div>
+            {shortGroups.length > 0 && (
+              <div className="mb-6 space-y-2">
+                {shortGroups.map((g) => (
+                  <p key={g.teams.join('+')} className="text-sm text-red-700 bg-red-50 rounded-lg p-2">
+                    {g.applicants} applicant{g.applicants !== 1 ? 's' : ''} applied to {g.teams.join(' + ')}, but those teams only have {g.have} different
+                    graders between them, and they need {g.need} (2 per team, and a grader reads each applicant for one team only).
+                    Some will get just 1 grader on a team. Add graders to these teams, or share fewer graders between them.
+                  </p>
+                ))}
+              </div>
+            )}
             <div className="mb-6 p-3 bg-amber-50 border border-amber-200 rounded-lg">
               <p className="text-sm font-medium text-gray-700">Coffee chat notes (optional)</p>
               <p className="text-xs text-gray-500 mt-0.5 mb-2">
@@ -369,7 +573,7 @@ export default function SetupPage() {
               </div>
             </div>
             <div className="flex justify-between">
-              <Button variant="secondary" onClick={() => setStep('graders')}>Back</Button>
+              <Button variant="secondary" onClick={() => setStep('teams')}>Back</Button>
               <Button onClick={handleSubmit} loading={loading}>Launch →</Button>
             </div>
           </Card>
@@ -379,6 +583,12 @@ export default function SetupPage() {
         {step === 'done' && result && (
           <div className="space-y-4">
             <StatusBanner message="Setup complete! Send graders the grading link below." type="success" />
+            {(result.shortAssignments ?? 0) > 0 && (
+              <StatusBanner
+                message={`${result.shortAssignments} applicant–team pair${result.shortAssignments === 1 ? '' : 's'} got fewer than 2 graders (not enough different graders on those teams). They're marked in red on the dashboard.`}
+                type="error"
+              />
+            )}
             {result.coffeeChats && result.coffeeChats.total > 0 && (
               <StatusBanner
                 message={`Coffee chats: ${result.coffeeChats.matched} of ${result.coffeeChats.total} matched an application. The rest are listed on the dashboard.`}

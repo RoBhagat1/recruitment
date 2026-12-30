@@ -19,6 +19,7 @@ interface AppData {
   graderProgress: { total: number; completed: number };
   csvHeaders: string[];
   scoreFields: string[];
+  team?: string;
   customScoreFields: string[];
   graderInstructions: string | null;
   coffeeChats?: CoffeeChat[];
@@ -162,7 +163,7 @@ export default function GraderScoringPage() {
             ← Back
           </button>
           <div className="text-center">
-            <span className="text-sm font-medium text-gray-700">Application #{appData.rowIndex + 1}</span>
+            <span className="text-sm font-medium text-gray-700">Application #{appData.rowIndex + 1}{appData.team ? ` · ${appData.team}` : ''}</span>
             <p className="text-xs text-gray-400">
               {appData.graderProgress.completed} of {appData.graderProgress.total} done
             </p>

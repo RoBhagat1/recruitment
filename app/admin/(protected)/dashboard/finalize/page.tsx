@@ -10,8 +10,10 @@ import Badge from '@/components/ui/Badge';
 interface ApplicationData {
   id: number; rowIndex: number; fields: Record<string, string>;
   finalScore: number | null; rank: number | null;
-  assignments: Array<{ graderName: string; total: number | null; status: string }>;
+  assignments: Array<{ graderName: string; total: number | null; status: string; team?: string }>;
   average: number | null;
+  teams?: string[];
+  results?: Record<string, { finalScore: number | null; rank: number | null }>;
 }
 
 interface NormalizationFactor {
@@ -23,10 +25,33 @@ interface DashboardData {
   csvHeaders: string[]; scoreFields: string[];
   normalizationFactors: NormalizationFactor[] | null;
   topN: number | null;
+  teams?: Array<{ name: string }>;
+  topNByTeam?: Record<string, number>;
+  normalizationByTeam?: Record<string, NormalizationFactor[]>;
+}
+
+// One team's results, in the shape the page shows (the round's own results
+// when it has no teams)
+function forTeam(d: DashboardData, team: string | null): DashboardData {
+  if (team === null) return d;
+  return {
+    ...d,
+    applications: d.applications
+      .filter((a) => a.teams?.includes(team))
+      .map((a) => ({
+        ...a,
+        rank: a.results?.[team]?.rank ?? null,
+        finalScore: a.results?.[team]?.finalScore ?? null,
+        assignments: a.assignments.filter((x) => x.team === team),
+      })),
+    normalizationFactors: d.normalizationByTeam?.[team] ?? null,
+    topN: d.topNByTeam?.[team] ?? null,
+  };
 }
 
 export default function FinalizePage() {
-  const [data, setData] = useState<DashboardData | null>(null);
+  const [raw, setData] = useState<DashboardData | null>(null);
+  const [teamTab, setTeamTab] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const router = useRouter();
 
@@ -39,12 +64,15 @@ export default function FinalizePage() {
       });
   }, [router]);
 
-  if (!data) return (
+  if (!raw) return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center">
       <div className="text-gray-400 animate-pulse">Loading...</div>
     </div>
   );
 
+  const teamNames = (raw.teams ?? []).map((t) => t.name);
+  const team = teamNames.length > 0 ? (teamTab && teamNames.includes(teamTab) ? teamTab : teamNames[0]) : null;
+  const data = forTeam(raw, team);
   const ranked = [...data.applications]
     .filter((a) => a.rank !== null)
     .sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
@@ -68,7 +96,7 @@ export default function FinalizePage() {
       <div className="max-w-4xl mx-auto py-10 px-4 space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-3xl font-light tracking-tight text-uma-rust">Final Results</h1>
+            <h1 className="text-3xl font-light tracking-tight text-uma-rust">Final Results{team ? `: ${team}` : ''}</h1>
             <p className="text-gray-500 text-sm mt-1">
               {ranked.length} applications ranked{topN !== null && ` · ${selectedCount} selected (top ${topN})`}
             </p>
@@ -80,6 +108,17 @@ export default function FinalizePage() {
             </a>
           </div>
         </div>
+
+        {teamNames.length > 0 && (
+          <div role="tablist" aria-label="Team" className="flex gap-2">
+            {teamNames.map((t) => (
+              <button key={t} role="tab" aria-selected={t === team} onClick={() => { setTeamTab(t); setExpandedId(null); }}
+                className={`rounded-full px-4 py-1.5 text-sm border cursor-pointer ${t === team ? 'bg-uma-rust text-white border-uma-rust' : 'border-gray-300 text-gray-600 hover:text-gray-900'}`}>
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Grader calibration */}
         {data.normalizationFactors && data.normalizationFactors.length > 0 && (
