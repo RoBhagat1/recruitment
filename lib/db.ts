@@ -193,6 +193,13 @@ async function createSchema(): Promise<void> {
     // Column already exists
   }
   try {
+    // 1 = added after setup: only gets applications an admin hands them, never
+    // an automatic pick (conflict hand-offs, "Fewest assignments (auto)")
+    await db.execute(`ALTER TABLE graders ADD COLUMN manual_only INTEGER NOT NULL DEFAULT 0`);
+  } catch {
+    // Column already exists
+  }
+  try {
     // 'coffee_chat' or 'info_session'
     await db.execute(`ALTER TABLE coffee_chats ADD COLUMN kind TEXT NOT NULL DEFAULT 'coffee_chat'`);
   } catch {

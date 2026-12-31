@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
 import { applicantLabel } from '@/lib/applicantLabel';
@@ -21,6 +21,7 @@ interface GraderData {
   id: number;
   name: string;
   email: string;
+  manualOnly?: boolean;
   total: number;
   completed: number;
   assignments: AssignmentEntry[];
@@ -33,6 +34,8 @@ interface AssignmentsData {
   csvHeaders: string[];
   scoreFields: string[];
   status: string;
+  /** Team names, for the Add grader form ([] when the round has no teams) */
+  teams?: string[];
 }
 
 export default function AssignmentsPage() {
@@ -41,6 +44,13 @@ export default function AssignmentsPage() {
   const [reassigning, setReassigning] = useState<number | null>(null); // assignmentId
   const [reassignError, setReassignError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  // Add grader form
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newTeams, setNewTeams] = useState<string[]>([]);
+  const [addError, setAddError] = useState('');
+  const [saving, setSaving] = useState(false);
   const router = useRouter();
 
   const fetchData = useCallback(async () => {
@@ -81,6 +91,31 @@ export default function AssignmentsPage() {
     }
   };
 
+  const handleAddGrader = async (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setAddError('');
+    setSuccessMsg('');
+    try {
+      const res = await fetch('/api/admin/graders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newName, email: newEmail, teams: newTeams }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) { setAddError(json.error ?? 'Could not add the grader.'); return; }
+      setReassignError('');
+      setSuccessMsg(`Added ${json.name}. They have no applications yet: use "Reassign to…" on a pending application to give them one.`);
+      setAdding(false);
+      setNewName(''); setNewEmail(''); setNewTeams([]);
+      await fetchData();
+    } catch {
+      setAddError('Network error. Please try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (error) return (
     <div className="min-h-screen bg-gray-50 p-8">
       <StatusBanner message={error} type="error" />
@@ -106,8 +141,58 @@ export default function AssignmentsPage() {
               Reassign pending applications between graders. Completed assignments cannot be moved.
             </p>
           </div>
-          <Button variant="secondary" onClick={() => router.push('/admin/dashboard')}>← Dashboard</Button>
+          <div className="flex items-center gap-2 shrink-0">
+            {data.status === 'active' && !adding && (
+              <Button onClick={() => { setAdding(true); setAddError(''); }}>+ Add grader</Button>
+            )}
+            <Button variant="secondary" onClick={() => router.push('/admin/dashboard')}>← Dashboard</Button>
+          </div>
         </div>
+
+        {adding && (
+          <Card className="p-5">
+            <form onSubmit={handleAddGrader} className="space-y-4">
+              <div>
+                <h2 className="font-semibold text-gray-800">Add a grader</h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  They won&apos;t get any applications automatically. After adding them, use &quot;Reassign to…&quot; on a pending application to give them one.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="text-sm text-gray-600">
+                  Name
+                  <input value={newName} onChange={(e) => setNewName(e.target.value)} required maxLength={100}
+                    className="mt-1 w-full text-sm text-gray-800 border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </label>
+                <label className="text-sm text-gray-600">
+                  Google email they sign in with
+                  <input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required
+                    className="mt-1 w-full text-sm text-gray-800 border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </label>
+              </div>
+              {(data.teams ?? []).length > 0 && (
+                <fieldset>
+                  <legend className="text-sm text-gray-600 mb-1">Teams they grade for</legend>
+                  <div className="flex flex-wrap gap-4">
+                    {(data.teams ?? []).map((t) => (
+                      <label key={t} className="flex items-center gap-2 text-sm text-gray-800">
+                        <input type="checkbox" checked={newTeams.includes(t)}
+                          onChange={(e) => setNewTeams((prev) => e.target.checked ? [...prev, t] : prev.filter((x) => x !== t))} />
+                        {t}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+              {addError && <StatusBanner message={addError} type="error" />}
+              <div className="flex gap-2">
+                <Button type="submit" loading={saving}>Add grader</Button>
+                <Button type="button" variant="ghost" disabled={saving}
+                  onClick={() => { setAdding(false); setAddError(''); setNewName(''); setNewEmail(''); setNewTeams([]); }}>Cancel</Button>
+              </div>
+            </form>
+          </Card>
+        )}
 
         {reassignError && <StatusBanner message={reassignError} type="error" />}
         {successMsg && (
@@ -136,6 +221,9 @@ export default function AssignmentsPage() {
                 <div>
                   <p className="font-semibold text-gray-800">{grader.name}</p>
                   <p className="text-xs text-gray-400">{grader.email}</p>
+                  {grader.manualOnly && (
+                    <p className="text-xs text-amber-700 mt-0.5">Added later: only gets applications you give them</p>
+                  )}
                 </div>
                 <Badge
                   label={`${grader.total} apps`}
@@ -175,7 +263,10 @@ export default function AssignmentsPage() {
                           <option value="">{reassigning === a.assignmentId ? 'Moving…' : 'Reassign to…'}</option>
                           {(data.eligible[a.assignmentId] ?? []).length > 0 ? (
                             <>
-                              <option value="auto">Fewest assignments (auto)</option>
+                              {/* Graders added later are never picked automatically */}
+                              {data.graders.some((g) => !g.manualOnly && (data.eligible[a.assignmentId] ?? []).includes(g.id)) && (
+                                <option value="auto">Fewest assignments (auto)</option>
+                              )}
                               {data.graders
                                 .filter((g) => (data.eligible[a.assignmentId] ?? []).includes(g.id))
                                 .map((g) => (

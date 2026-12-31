@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
 
     // All graders with assignment counts
     const gradersResult = await db.execute(`
-      SELECT g.id, g.name, g.email,
+      SELECT g.id, g.name, g.email, g.manual_only,
              COUNT(a.id) as total,
              SUM(CASE WHEN a.status = 'completed' THEN 1 ELSE 0 END) as completed
       FROM graders g
@@ -36,6 +36,8 @@ export async function GET(req: NextRequest) {
       id: r.id as number,
       name: r.name as string,
       email: r.email as string,
+      // Added after setup: only gets applications an admin hands them
+      manualOnly: !!r.manual_only,
       total: r.total as number,
       completed: r.completed as number,
       assignments: assignmentsResult.rows
@@ -80,6 +82,8 @@ export async function GET(req: NextRequest) {
       graders,
       csvHeaders: config?.csv_headers ?? [],
       scoreFields: config?.score_fields ?? [],
+      // For the Add grader form: which teams a new grader can join
+      teams: (config?.teams ?? []).map((t) => t.name).filter(Boolean),
       status: config?.status ?? 'active',
     });
   } catch (e) {
