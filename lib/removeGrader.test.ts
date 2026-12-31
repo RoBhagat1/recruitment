@@ -60,3 +60,9 @@ test('behindStatus: below the group average with work left is behind; sorted mos
   assert.deepEqual(r.map((x) => [x.id, x.behind]), [[2, true], [3, false], [1, false], [4, false]]);
   assert.equal(r.find((x) => x.id === 2)!.pct, 20);
 });
+
+test('behindStatus: graders at the same % are never "behind" each other (no float drift)', () => {
+  const same = (n: number, c: number, t: number) => Array.from({ length: n }, (_, i) => ({ id: i + 1, completed: c, total: t }));
+  assert.ok(behindStatus(same(3, 11, 12)).every((g) => !g.behind));
+  assert.ok(behindStatus(same(6, 5, 6)).every((g) => !g.behind));
+});

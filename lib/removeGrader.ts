@@ -39,7 +39,8 @@ export function behindStatus<T extends { id: number; completed: number; total: n
   return graders
     .map((g) => {
       const pct = g.total > 0 ? Math.round((g.completed / g.total) * 100) : 0;
-      return { ...g, pct, behind: g.total > 0 && g.completed < g.total && (g.completed / g.total) * 100 < avg };
+      // The small margin keeps graders at the same % from being "behind" each other
+      return { ...g, pct, behind: g.total > 0 && g.completed < g.total && (g.completed / g.total) * 100 < avg - 1e-6 };
     })
     .sort((a, b) => Number(a.total === 0) - Number(b.total === 0) || a.pct - b.pct || a.id - b.id);
 }

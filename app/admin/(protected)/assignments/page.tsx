@@ -121,7 +121,12 @@ export default function AssignmentsPage() {
   // Their unfinished applications go to the rest of their team; finished ones stay
   const handleRemove = async (g: GraderData) => {
     const left = g.total - g.completed;
-    if (!confirm(`Remove ${g.name}? ${left > 0 ? `Their ${left} unfinished application${left === 1 ? '' : 's'} will be spread across the rest of their team. ` : ''}${g.completed > 0 ? `The ${g.completed} they finished stay and still count. ` : ''}They won't be able to grade anymore.`)) return;
+    const group = (data?.teams ?? []).length > 0 ? 'the rest of their team' : 'the other graders';
+    const moving = left > 0
+      ? `Their ${left === 1 ? 'unfinished application' : `${left} unfinished applications`} will be spread across ${group} (graders you added later only if no one else can take one). `
+      : '';
+    const kept = g.completed === 0 ? '' : g.completed === 1 ? 'The 1 they finished stays and still counts. ' : `The ${g.completed} they finished stay and still count. `;
+    if (!confirm(`Remove ${g.name}? ${moving}${kept}They won't be able to grade anymore.`)) return;
     setRemoving(g.id);
     setSuccessMsg('');
     setReassignError('');
@@ -133,7 +138,7 @@ export default function AssignmentsPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) { setReassignError(json.error ?? 'Could not remove the grader.'); await fetchData(); return; }
-      setSuccessMsg(`Removed ${json.name}${json.moved > 0 ? `; their ${json.moved} unfinished application${json.moved === 1 ? '' : 's'} went to the rest of the team` : ''}.`);
+      setSuccessMsg(`Removed ${json.name}${json.moved > 0 ? `; ${json.moved === 1 ? 'their unfinished application was' : `their ${json.moved} unfinished applications were`} handed to other graders` : ''}.`);
       await fetchData();
     } catch {
       setReassignError('Network error. Please try again.');
@@ -169,7 +174,7 @@ export default function AssignmentsPage() {
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {data.status === 'active' && !adding && (
-              <Button onClick={() => { setAdding(true); setAddError(''); }}>+ Add grader</Button>
+              <Button disabled={removing !== null} onClick={() => { setAdding(true); setAddError(''); }}>+ Add grader</Button>
             )}
             <Button variant="secondary" onClick={() => router.push('/admin/dashboard')}>← Dashboard</Button>
           </div>
@@ -261,7 +266,7 @@ export default function AssignmentsPage() {
                   />
                   {data.status === 'active' && !grader.removed && (
                     <Button variant="ghost" className="text-xs py-1 px-2" loading={removing === grader.id}
-                      disabled={removing !== null} onClick={() => handleRemove(grader)}>Remove</Button>
+                      disabled={removing !== null || reassigning !== null} onClick={() => handleRemove(grader)}>Remove</Button>
                   )}
                 </div>
               </div>
@@ -288,7 +293,7 @@ export default function AssignmentsPage() {
                         <select
                           aria-label={`Reassign ${label} from ${grader.name}`}
                           value=""
-                          disabled={reassigning === a.assignmentId}
+                          disabled={reassigning === a.assignmentId || removing !== null}
                           onChange={(e) => {
                             const v = e.target.value;
                             if (v) handleReassign(a.assignmentId, grader.name, label, v === 'auto' ? undefined : Number(v));

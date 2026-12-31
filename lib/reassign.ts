@@ -72,15 +72,17 @@ export async function reassignAssignment(db: Client, assignmentId: number, toGra
       {
         sql: `DELETE FROM assignments WHERE id = ? AND status = 'pending'
                 AND NOT EXISTS (SELECT 1 FROM conflicts WHERE application_id = ? AND grader_id = ?)
-                AND NOT EXISTS (SELECT 1 FROM assignments WHERE application_id = ? AND grader_id = ?)`,
-        args: [assignmentId, applicationId, newGraderId, applicationId, newGraderId],
+                AND NOT EXISTS (SELECT 1 FROM assignments WHERE application_id = ? AND grader_id = ?)
+                -- the new grader wasn't removed meanwhile
+                AND EXISTS (SELECT 1 FROM graders WHERE id = ? AND removed = 0)`,
+        args: [assignmentId, applicationId, newGraderId, applicationId, newGraderId, newGraderId],
       },
       { sql: `INSERT INTO assignments (application_id, grader_id, team) SELECT ?, ?, ? WHERE changes() > 0`, args: [applicationId, newGraderId, team] },
     ],
     'write',
   );
   if (del.rowsAffected === 0) {
-    return { ok: false, status: 409, error: 'Something changed meanwhile (the grader finished it, or the new grader declared a conflict). Refresh and try again.' };
+    return { ok: false, status: 409, error: 'Something changed meanwhile (the grader finished it, or the new grader declared a conflict or was removed). Refresh and try again.' };
   }
 
   const name = await db.execute({ sql: `SELECT name FROM graders WHERE id = ?`, args: [newGraderId] });

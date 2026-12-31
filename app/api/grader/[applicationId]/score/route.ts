@@ -76,6 +76,7 @@ export async function POST(
     }
 
     // Save all scores and mark complete in one transaction (all or nothing)
+    try {
     await db.batch(
       [
         ...scoreFields.map((field) => ({
@@ -91,6 +92,14 @@ export async function POST(
       ],
       'write'
     );
+    } catch (e) {
+      // The application moved to another grader while they were scoring it
+      const still = await db.execute({ sql: `SELECT 1 FROM assignments WHERE id = ?`, args: [assignmentId] });
+      if (still.rows.length === 0) {
+        return NextResponse.json({ error: 'An admin moved this application to another grader while you were scoring it, so your scores weren\'t saved.' }, { status: 409 });
+      }
+      throw e;
+    }
 
     // Find next pending assignment for this grader
     const next = await db.execute({

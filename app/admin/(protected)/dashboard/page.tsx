@@ -15,7 +15,9 @@ import { behindStatus } from '@/lib/removeGrader';
 /** "today", "yesterday", "3 days ago" for a Unix-seconds time */
 function ago(sec: number | null | undefined): string {
   if (sec == null) return 'not started';
-  const days = Math.floor((Date.now() / 1000 - sec) / 86400);
+  // Calendar days in the viewer's time zone (11pm yesterday is "yesterday")
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(new Date(sec * 1000))) / 86400000);
   return days <= 0 ? 'last graded today' : days === 1 ? 'last graded yesterday' : `last graded ${days} days ago`;
 }
 
@@ -47,7 +49,7 @@ interface DashboardData {
 export default function AdminDashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState('');
-  const [copiedEmails, setCopiedEmails] = useState(false);
+  const [copiedEmails, setCopiedEmails] = useState<'' | 'copied' | 'failed'>('');
   const [sortBy, setSortBy] = useState<'rowIndex' | 'average'>('rowIndex');
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [topN, setTopN] = useState('');
@@ -313,10 +315,15 @@ export default function AdminDashboardPage() {
             const left = data.graders.filter((g) => !g.removed && g.completed < g.total);
             return left.length > 0 && (
               <div className="mt-4 flex flex-wrap items-center gap-3">
-                <p className="text-sm text-gray-600">{left.length} grader{left.length === 1 ? '' : 's'} still have applications to grade.</p>
+                <p className="text-sm text-gray-600">{left.length === 1 ? '1 grader still has' : `${left.length} graders still have`} applications to grade.</p>
                 <Button variant="secondary" className="text-xs py-1 px-3" onClick={async () => {
-                  try { await navigator.clipboard.writeText(left.map((g) => g.email).join(', ')); setCopiedEmails(true); setTimeout(() => setCopiedEmails(false), 2000); } catch { /* clipboard blocked */ }
-                }}>{copiedEmails ? 'Copied' : 'Copy their emails'}</Button>
+                  try { await navigator.clipboard.writeText(left.map((g) => g.email).join(', ')); setCopiedEmails('copied'); }
+                  catch { setCopiedEmails('failed'); }
+                  setTimeout(() => setCopiedEmails(''), 2500);
+                }}>{copiedEmails === 'copied' ? 'Copied' : 'Copy their emails'}</Button>
+                {copiedEmails === 'failed' && (
+                  <span className="text-xs text-gray-600 select-all">Couldn&apos;t copy. Here they are: {left.map((g) => g.email).join(', ')}</span>
+                )}
               </div>
             );
           })()}
@@ -331,7 +338,7 @@ export default function AdminDashboardPage() {
                   <p className="text-xs text-gray-400 mt-1">Removed</p>
                 ) : (
                   <p className={`text-xs mt-1 ${g.behind ? 'text-red-700 font-medium' : 'text-gray-400'}`}>
-                    {g.behind ? 'Behind · ' : ''}{g.total > 0 && g.completed === g.total ? 'all done' : ago(g.lastGraded)}
+                    {g.total === 0 ? '' : <>{g.behind ? 'Behind · ' : ''}{g.completed === g.total ? 'all done' : ago(g.lastGraded)}</>}
                   </p>
                 )}
               </div>
