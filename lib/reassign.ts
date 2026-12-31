@@ -35,13 +35,13 @@ export async function reassignAssignment(db: Client, assignmentId: number, toGra
     sql: `SELECT g.id, g.manual_only, COUNT(a.id) as total
           FROM graders g
           LEFT JOIN assignments a ON a.grader_id = g.id
-          WHERE ? = '' OR EXISTS (SELECT 1 FROM grader_teams t WHERE t.grader_id = g.id AND t.team = ?)
+          WHERE g.removed = 0 AND (? = '' OR EXISTS (SELECT 1 FROM grader_teams t WHERE t.grader_id = g.id AND t.team = ?))
           GROUP BY g.id
           ORDER BY total ASC, g.id ASC`,
     args: [team, team],
   });
   if (toGraderId !== undefined) {
-    const exists = await db.execute({ sql: `SELECT 1 FROM graders WHERE id = ?`, args: [toGraderId] });
+    const exists = await db.execute({ sql: `SELECT 1 FROM graders WHERE id = ? AND removed = 0`, args: [toGraderId] });
     if (exists.rows.length === 0) return { ok: false, status: 404, error: 'That grader is not in this round.' };
     if (!allGraders.rows.some((r) => r.id === toGraderId)) {
       return { ok: false, status: 409, error: `That grader isn't on the ${team} team. Pick one of its graders.` };
@@ -72,15 +72,17 @@ export async function reassignAssignment(db: Client, assignmentId: number, toGra
       {
         sql: `DELETE FROM assignments WHERE id = ? AND status = 'pending'
                 AND NOT EXISTS (SELECT 1 FROM conflicts WHERE application_id = ? AND grader_id = ?)
-                AND NOT EXISTS (SELECT 1 FROM assignments WHERE application_id = ? AND grader_id = ?)`,
-        args: [assignmentId, applicationId, newGraderId, applicationId, newGraderId],
+                AND NOT EXISTS (SELECT 1 FROM assignments WHERE application_id = ? AND grader_id = ?)
+                -- the new grader wasn't removed meanwhile
+                AND EXISTS (SELECT 1 FROM graders WHERE id = ? AND removed = 0)`,
+        args: [assignmentId, applicationId, newGraderId, applicationId, newGraderId, newGraderId],
       },
       { sql: `INSERT INTO assignments (application_id, grader_id, team) SELECT ?, ?, ? WHERE changes() > 0`, args: [applicationId, newGraderId, team] },
     ],
     'write',
   );
   if (del.rowsAffected === 0) {
-    return { ok: false, status: 409, error: 'Something changed meanwhile (the grader finished it, or the new grader declared a conflict). Refresh and try again.' };
+    return { ok: false, status: 409, error: 'Something changed meanwhile (the grader finished it, or the new grader declared a conflict or was removed). Refresh and try again.' };
   }
 
   const name = await db.execute({ sql: `SELECT name FROM graders WHERE id = ?`, args: [newGraderId] });

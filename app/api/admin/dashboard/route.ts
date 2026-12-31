@@ -15,21 +15,28 @@ export async function GET(req: NextRequest) {
 
     // Grader progress
     const gradersResult = await db.execute(`
-      SELECT g.id, g.name, g.email,
+      SELECT g.id, g.name, g.email, g.removed,
              COUNT(a.id) as total,
-             SUM(CASE WHEN a.status = 'completed' THEN 1 ELSE 0 END) as completed
+             SUM(CASE WHEN a.status = 'completed' THEN 1 ELSE 0 END) as completed,
+             MAX(a.completed_at) as last_graded
       FROM graders g
       LEFT JOIN assignments a ON a.grader_id = g.id
       GROUP BY g.id
       ORDER BY g.name ASC
     `);
 
-    const graders = gradersResult.rows.map((r) => ({
+    const graders = gradersResult.rows
+      // A removed grader only matters for the work they finished
+      .filter((r) => !r.removed || Number(r.completed ?? 0) > 0)
+      .map((r) => ({
       id: r.id as number,
       name: r.name as string,
       email: r.email as string,
       total: Number(r.total ?? 0),
       completed: Number(r.completed ?? 0), // SUM() is NULL when there are no rows
+      removed: !!r.removed,
+      // Unix seconds of their latest submit, or null if they haven't started
+      lastGraded: r.last_graded == null ? null : Number(r.last_graded),
     }));
 
     // Overall progress

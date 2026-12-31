@@ -32,7 +32,8 @@ export async function validateAdminRequest(req: NextRequest): Promise<string | n
 export async function findGraderByEmail(email: string) {
   const db = getDb();
   const result = await db.execute({
-    sql: `SELECT id, name, email FROM graders WHERE lower(email) = ?`,
+    // A removed grader is no longer on the list
+    sql: `SELECT id, name, email FROM graders WHERE lower(email) = ? AND removed = 0`,
     args: [email.trim().toLowerCase()],
   });
   if (result.rows.length === 0) return null;

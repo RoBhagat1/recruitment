@@ -22,6 +22,7 @@ interface GraderData {
   name: string;
   email: string;
   manualOnly?: boolean;
+  removed?: boolean;
   total: number;
   completed: number;
   assignments: AssignmentEntry[];
@@ -51,6 +52,7 @@ export default function AssignmentsPage() {
   const [newTeams, setNewTeams] = useState<string[]>([]);
   const [addError, setAddError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState<number | null>(null);
   const router = useRouter();
 
   const fetchData = useCallback(async () => {
@@ -116,6 +118,35 @@ export default function AssignmentsPage() {
     }
   };
 
+  // Their unfinished applications go to the rest of their team; finished ones stay
+  const handleRemove = async (g: GraderData) => {
+    const left = g.total - g.completed;
+    const group = (data?.teams ?? []).length > 0 ? 'the rest of their team' : 'the other graders';
+    const moving = left > 0
+      ? `Their ${left === 1 ? 'unfinished application' : `${left} unfinished applications`} will be spread across ${group} (graders you added later only if no one else can take one). `
+      : '';
+    const kept = g.completed === 0 ? '' : g.completed === 1 ? 'The 1 they finished stays and still counts. ' : `The ${g.completed} they finished stay and still count. `;
+    if (!confirm(`Remove ${g.name}? ${moving}${kept}They won't be able to grade anymore.`)) return;
+    setRemoving(g.id);
+    setSuccessMsg('');
+    setReassignError('');
+    try {
+      const res = await fetch('/api/admin/graders/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ graderId: g.id }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) { setReassignError(json.error ?? 'Could not remove the grader.'); await fetchData(); return; }
+      setSuccessMsg(`Removed ${json.name}${json.moved > 0 ? `; ${json.moved === 1 ? 'their unfinished application was' : `their ${json.moved} unfinished applications were`} handed to other graders` : ''}.`);
+      await fetchData();
+    } catch {
+      setReassignError('Network error. Please try again.');
+    } finally {
+      setRemoving(null);
+    }
+  };
+
   if (error) return (
     <div className="min-h-screen bg-gray-50 p-8">
       <StatusBanner message={error} type="error" />
@@ -143,7 +174,7 @@ export default function AssignmentsPage() {
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {data.status === 'active' && !adding && (
-              <Button onClick={() => { setAdding(true); setAddError(''); }}>+ Add grader</Button>
+              <Button disabled={removing !== null} onClick={() => { setAdding(true); setAddError(''); }}>+ Add grader</Button>
             )}
             <Button variant="secondary" onClick={() => router.push('/admin/dashboard')}>← Dashboard</Button>
           </div>
@@ -201,7 +232,7 @@ export default function AssignmentsPage() {
 
         {/* Summary row */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {data.graders.map((g) => (
+          {data.graders.filter((g) => !g.removed || g.total > 0).map((g) => (
             <Card key={g.id} className="p-4 text-center">
               <p className="font-medium text-sm text-gray-800 truncate">{g.name}</p>
               <p className="text-2xl font-bold text-indigo-600 mt-1">{g.total}</p>
@@ -215,20 +246,29 @@ export default function AssignmentsPage() {
 
         {/* Per-grader assignment lists */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          {data.graders.map((grader) => (
+          {data.graders.filter((g) => !g.removed || g.total > 0).map((grader) => (
             <Card key={grader.id} className="overflow-hidden">
               <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
                 <div>
                   <p className="font-semibold text-gray-800">{grader.name}</p>
                   <p className="text-xs text-gray-400">{grader.email}</p>
-                  {grader.manualOnly && (
+                  {grader.removed && (
+                    <p className="text-xs text-gray-500 mt-0.5">Removed: the applications they finished still count</p>
+                  )}
+                  {!grader.removed && grader.manualOnly && (
                     <p className="text-xs text-amber-700 mt-0.5">Added later: only gets applications you give them</p>
                   )}
                 </div>
-                <Badge
-                  label={`${grader.total} apps`}
-                  color="blue"
-                />
+                <div className="flex items-center gap-2">
+                  <Badge
+                    label={`${grader.total} apps`}
+                    color="blue"
+                  />
+                  {data.status === 'active' && !grader.removed && (
+                    <Button variant="ghost" className="text-xs py-1 px-2" loading={removing === grader.id}
+                      disabled={removing !== null || reassigning !== null} onClick={() => handleRemove(grader)}>Remove</Button>
+                  )}
+                </div>
               </div>
               <div className="divide-y divide-gray-50">
                 {grader.assignments.length === 0 && (
@@ -253,7 +293,7 @@ export default function AssignmentsPage() {
                         <select
                           aria-label={`Reassign ${label} from ${grader.name}`}
                           value=""
-                          disabled={reassigning === a.assignmentId}
+                          disabled={reassigning === a.assignmentId || removing !== null}
                           onChange={(e) => {
                             const v = e.target.value;
                             if (v) handleReassign(a.assignmentId, grader.name, label, v === 'auto' ? undefined : Number(v));

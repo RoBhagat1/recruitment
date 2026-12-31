@@ -200,6 +200,13 @@ async function createSchema(): Promise<void> {
     // Column already exists
   }
   try {
+    // 1 = removed mid-round: can't sign in or get applications; what they
+    // already graded stays and still counts
+    await db.execute(`ALTER TABLE graders ADD COLUMN removed INTEGER NOT NULL DEFAULT 0`);
+  } catch {
+    // Column already exists
+  }
+  try {
     // 'coffee_chat' or 'info_session'
     await db.execute(`ALTER TABLE coffee_chats ADD COLUMN kind TEXT NOT NULL DEFAULT 'coffee_chat'`);
   } catch {
