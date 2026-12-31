@@ -57,13 +57,17 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  *  other names a team may go by in the headers. */
 export function questionBlocks(headers: string[], names: string[], aliases: Record<string, string[]> = {}): Record<string, string[]> {
   const out: Record<string, string[]> = Object.fromEntries(names.map((n) => [n, []]));
-  // Word edges that also work next to punctuation ("Events (Spring)"), and any
+  // Word edges that also work next to punctuation ("Events (Spring)"; no
+  // lookbehind, which older iPhone Safari can't parse), and any
   // whitespace, line breaks included, between the words of a name
   const pattern = (alias: string, suffix: string) =>
-    new RegExp(`(?<![\\w])${escapeRe(alias.trim()).replace(/\s+/g, '\\s+')}${suffix}(?![\\w])`, 'i');
-  const candidates = names
-    .flatMap((n) => [n, ...(Object.hasOwn(aliases, n) ? aliases[n] : [])].filter((a) => a.trim()).map((alias) => ({ n, alias })))
-    .sort((x, y) => y.alias.length - x.alias.length);
+    new RegExp(`(?:^|[^\\w])${escapeRe(alias.trim()).replace(/\s+/g, '\\s+')}${suffix}(?![\\w])`, 'i');
+  // Every team's own name is tried before any alias, longest first within each
+  const byLength = (x: { alias: string }, y: { alias: string }) => y.alias.length - x.alias.length;
+  const candidates = [
+    ...names.filter((n) => n.trim()).map((n) => ({ n, alias: n })).sort(byLength),
+    ...names.flatMap((n) => (Object.hasOwn(aliases, n) ? aliases[n] : []).filter((a) => a.trim()).map((alias) => ({ n, alias }))).sort(byLength),
+  ];
   const owner = (h: string) =>
     candidates.find((c) => pattern(c.alias, '\\s+team').test(h))?.n ??
     candidates.find((c) => pattern(c.alias, '').test(h))?.n ?? null;

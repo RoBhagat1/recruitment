@@ -185,3 +185,15 @@ test('otherTeamsQuestions: block found by the team name when the Yes/No column w
   ];
   assert.deepEqual(otherTeamsQuestions(H, teams, 'Strategy'), [H[4], H[5]]);
 });
+
+test('questionBlocks: a team\'s own name beats another team\'s alias', () => {
+  const H = ['1) Why the Strategy Team?', '2) s2', '1) Why the Events Team?', '2) e2'];
+  const b = questionBlocks(H, ['Strategy', 'Events'], { Strategy: ['Events'], Events: ['Strategy'] });
+  assert.deepEqual(b['Strategy'], [H[0], H[1]]);
+  assert.deepEqual(b['Events'], [H[2], H[3]]);
+});
+
+test('questionBlocks: no lookbehind in the patterns (older Safari)', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('./teams.ts', import.meta.url), 'utf8');
+  assert.ok(!src.includes('(?<'));
+});
