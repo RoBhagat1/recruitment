@@ -281,7 +281,7 @@ export default function AdminDashboardPage() {
             <h1 className="text-3xl font-light tracking-tight text-uma-rust">Admin Dashboard</h1>
             <p className="text-gray-500 text-sm mt-1">Monitor grading progress and finalize results</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center sm:items-stretch gap-2">
             {data.status === 'setup' ? (
               <Button onClick={() => router.push('/setup')}>Set up a round →</Button>
             ) : (
@@ -435,7 +435,7 @@ export default function AdminDashboardPage() {
             </div>
           </div>
           {hasTeams && (
-            <div role="tablist" aria-label="Team" className="flex gap-2 px-4 pt-3">
+            <div role="tablist" aria-label="Team" className="flex flex-wrap gap-2 px-4 pt-3">
               {[{ name: '', label: 'All' }, ...data.teams.map((t) => ({ name: t.name, label: t.name }))].map((t) => (
                 <button key={t.name} role="tab" aria-selected={team === t.name} onClick={() => setTeamTab(t.name)}
                   className={`rounded-full px-3 py-1 text-sm border cursor-pointer ${team === t.name ? 'bg-uma-rust text-white border-uma-rust' : 'border-gray-300 text-gray-600 hover:text-gray-900'}`}>

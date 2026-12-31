@@ -111,7 +111,7 @@ export default function FinalizePage() {
         </div>
 
         {teamNames.length > 0 && (
-          <div role="tablist" aria-label="Team" className="flex gap-2">
+          <div role="tablist" aria-label="Team" className="flex flex-wrap gap-2">
             {teamNames.map((t) => (
               <button key={t} role="tab" aria-selected={t === team} onClick={() => { setTeamTab(t); setExpandedId(null); }}
                 className={`rounded-full px-4 py-1.5 text-sm border cursor-pointer ${t === team ? 'bg-uma-rust text-white border-uma-rust' : 'border-gray-300 text-gray-600 hover:text-gray-900'}`}>
@@ -183,7 +183,7 @@ export default function FinalizePage() {
                       onClick={isTied ? () => setExpandedId(expandedId === app.id ? null : app.id) : undefined}
                     >
                       <td className="p-3 sm:p-4">
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2">
                           <span className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold
                             ${app.rank === 1 ? 'bg-yellow-400 text-white' :
                               app.rank === 2 ? 'bg-gray-300 text-white' :

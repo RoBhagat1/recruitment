@@ -254,10 +254,10 @@ export default function AssignmentsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
           {data.graders.filter((g) => !g.removed || g.total > 0).map((grader) => (
             <Card key={grader.id} className="overflow-hidden">
-              <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-                <div>
-                  <p className="font-semibold text-gray-800">{grader.name}</p>
-                  <p className="text-xs text-gray-400">{grader.email}</p>
+              <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-gray-800 break-words">{grader.name}</p>
+                  <p className="text-xs text-gray-400 break-all">{grader.email}</p>
                   {grader.removed && (
                     <p className="text-xs text-gray-500 mt-0.5">Removed: the applications they finished still count</p>
                   )}
@@ -290,7 +290,7 @@ export default function AssignmentsPage() {
                     >
                       <span className="text-xs text-gray-400 w-6 shrink-0">#{a.rowIndex + 1}</span>
                       {/* Full name on phones (wraps); the team and Reassign drop below when needed */}
-                      <span className={`flex-1 min-w-0 text-sm break-words sm:truncate ${isDone ? 'text-gray-400' : 'text-gray-800'}`}>
+                      <span className={`flex-1 min-w-[55%] sm:min-w-0 text-sm break-words sm:truncate ${isDone ? 'text-gray-400' : 'text-gray-800'}`}>
                         {label}
                       </span>
                       {a.team && <span className="text-xs text-gray-500 shrink-0">{a.team}</span>}
