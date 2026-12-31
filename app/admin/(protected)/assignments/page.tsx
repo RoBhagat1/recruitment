@@ -137,7 +137,13 @@ export default function AssignmentsPage() {
         body: JSON.stringify({ graderId: g.id }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) { setReassignError(json.error ?? 'Could not remove the grader.'); await fetchData(); return; }
+      if (!res.ok) {
+        // Not enough graders to keep every application's reads distinct: say so up front
+        if (Array.isArray(json.stuck) && json.stuck.length > 0) alert(json.error);
+        setReassignError(json.error ?? 'Could not remove the grader.');
+        await fetchData();
+        return;
+      }
       setSuccessMsg(`Removed ${json.name}${json.moved > 0 ? `; ${json.moved === 1 ? 'their unfinished application was' : `their ${json.moved} unfinished applications were`} handed to other graders` : ''}.`);
       await fetchData();
     } catch {

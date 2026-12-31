@@ -6,6 +6,14 @@ import { validateAdminRequest, unauthorized } from '@/lib/auth';
 import { toSafeCsv } from '@/lib/exportCsv';
 import { teamsOf, appliesTo } from '@/lib/teams';
 
+/** Set a column without overwriting one already in the row (an applicant
+ *  answer or score column with the same name): add " (2)", " (3)"… instead. */
+function putUnique(row: Record<string, string | number | null>, key: string, value: string) {
+  let k = key;
+  for (let n = 2; Object.hasOwn(row, k); n++) k = `${key} (${n})`;
+  row[k] = value;
+}
+
 // One row per applicant per team they applied to (one row per applicant when
 // the round has no teams), best-ranked first.
 export async function GET(req: NextRequest) {
@@ -20,9 +28,9 @@ export async function GET(req: NextRequest) {
     const hasTeams = !(teams.length === 1 && teams[0].name === '');
     const customFields = config.custom_score_fields ?? [];
 
-    const appsResult = await db.execute(`SELECT id, row_index, fields FROM applications ORDER BY row_index ASC`);
+    const appsResult = await db.execute(`SELECT id, row_index, fields, admin_note FROM applications ORDER BY row_index ASC`);
     const asgnResult = await db.execute(`
-      SELECT asgn.id, asgn.application_id, asgn.team, g.name as grader_name
+      SELECT asgn.id, asgn.application_id, asgn.team, asgn.comment, g.name as grader_name
       FROM assignments asgn JOIN graders g ON g.id = asgn.grader_id
       ORDER BY asgn.id ASC
     `);
@@ -54,6 +62,8 @@ export async function GET(req: NextRequest) {
           final_score: finalScore !== null ? Math.round(finalScore * 100) / 100 : null,
           ...fields,
         };
+        // The admin's own note on the applicant (dashboard), before the grader columns
+        putUnique(row, 'admin_note', (a.admin_note as string | null) ?? '');
         asgnResult.rows
           .filter((x) => x.application_id === appId && ((x.team as string) ?? '') === t.name)
           .forEach((g, i) => {
@@ -63,6 +73,8 @@ export async function GET(req: NextRequest) {
             for (const field of [...t.scoreFields, ...customFields]) {
               row[`grader_${i + 1}_${field}`] = scores[field] ?? null;
             }
+            // Their Flags / Comments note
+            putUnique(row, `grader_${i + 1}_notes`, (g.comment as string | null) ?? '');
           });
         rows.push({ sortRank: rank ?? Number.MAX_SAFE_INTEGER, rowIndex: a.row_index as number, teamIndex, row });
       });

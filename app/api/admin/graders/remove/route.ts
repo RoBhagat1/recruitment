@@ -57,11 +57,17 @@ export async function POST(req: NextRequest) {
 
     const plan = planRedistribution(pending, candidates, busy);
     if (!plan.ok) {
-      const labels = pendingRows
-        .filter((r) => plan.stuck.includes(r.id as number))
-        .map((r) => applicantLabel(config.csv_headers, JSON.parse(r.fields as string), r.row_index as number));
+      // Everyone else who could take these is already grading them or has a
+      // conflict: the admin needs another grader before this removal can happen
+      const stuck = pendingRows.filter((r) => plan.stuck.includes(r.id as number));
+      const labels = stuck.map((r) => applicantLabel(config.csv_headers, JSON.parse(r.fields as string), r.row_index as number));
+      const stuckTeams = [...new Set(stuck.map((r) => (r.team as string) ?? '').filter(Boolean))];
+      const who = stuckTeams.length === 0 ? 'another grader'
+        : stuckTeams.length === 1 ? `another ${stuckTeams[0]} grader`
+        : `another grader to each of the ${stuckTeams.slice(0, -1).join(', ')} and ${stuckTeams.at(-1)} teams`;
       return NextResponse.json({
-        error: `Can't remove ${name} yet: no one else on the team is free to take ${labels.join(', ')}. Add a grader to that team first, or reassign those yourself.`,
+        error: `Cannot reassign ${labels.join(', ')}. Please add ${who} first: everyone else who could take ${labels.length === 1 ? 'them' : 'these'} is already grading them or has a conflict. ${name} has not been removed.`,
+        stuck: labels,
       }, { status: 409 });
     }
 
