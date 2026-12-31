@@ -102,3 +102,17 @@ export function parseTeams(
   }
   return { ok: true, teams };
 }
+
+/** Columns a grader on `myTeam` must not see: every other team's scored
+ *  questions plus its whole numbered question block (unscored ones too, like a
+ *  design-only "4)"), so they don't fall through into "Applicant Info". A
+ *  column this team scores, or that sits in this team's own block, stays. */
+export function otherTeamsQuestions(headers: string[], teams: Team[], myTeam: string): string[] {
+  const blocks = detectTeams(headers);
+  const blockOf = (t: Team) =>
+    t.column === null ? [] : (blocks.find((b) => b.column === t.column) ?? blocks.find((b) => b.name.toLowerCase() === t.name.toLowerCase()))?.questions ?? [];
+  const mine = teams.find((t) => t.name === myTeam);
+  const keep = new Set(mine ? [...mine.scoreFields, ...blockOf(mine)] : []);
+  const hide = new Set(teams.filter((t) => t !== mine).flatMap((t) => [...t.scoreFields, ...blockOf(t)]));
+  return headers.filter((h) => hide.has(h) && !keep.has(h));
+}

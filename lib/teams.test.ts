@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectTeams, appliesTo, teamsOf, parseTeams, IMPLICIT_TEAM } from './teams.ts';
+import { detectTeams, appliesTo, teamsOf, parseTeams, IMPLICIT_TEAM, otherTeamsQuestions } from './teams.ts';
 
 // The real UMA Fall 2026 application's column headers (question text only)
 const UMA = [
@@ -98,4 +98,37 @@ test('team names that clash with object internals are refused', () => {
   for (const name of ['__proto__', 'constructor', 'prototype']) {
     assert.equal(parseTeams([{ name, column: 'S?', scoreFields: ['Why'], graderEmails: ['a@x.edu', 'b@x.edu'] }], ['Why', 'S?'], ['a@x.edu', 'b@x.edu']).ok, false);
   }
+});
+
+test('otherTeamsQuestions hides every other team\'s whole block, scored or not', () => {
+  const blocks = detectTeams(UMA);
+  const block = (n: string) => blocks.find((b) => b.name === n)!.questions;
+  // Strategy scores only 1) and 3); Design scores only its 3)
+  const teams = [
+    { name: 'Strategy', column: 'Are you applying to Strategy?', scoreFields: [block('Strategy')[0], block('Strategy')[2]] },
+    { name: 'Events', column: 'Are you applying to Events?', scoreFields: block('Events') },
+    { name: 'Design', column: 'Are you applying to Design?', scoreFields: [block('Design')[2]] },
+  ];
+  const hidden = otherTeamsQuestions(UMA, teams, 'Strategy');
+  for (const q of [...block('Events'), ...block('Design')]) assert.ok(hidden.includes(q), q.slice(0, 40));
+  // Strategy's own unscored 2) stays visible to Strategy graders
+  for (const q of block('Strategy')) assert.ok(!hidden.includes(q));
+  // Shared questions and Yes/No columns stay
+  for (const q of ['Full Name', 'Why UMA & What do you hope to gain from being a part of UMA? (Max 200 words)', 'Are you applying to Design?']) {
+    assert.ok(!hidden.includes(q), q);
+  }
+  // Design graders don't see Strategy's unscored 2)
+  assert.ok(otherTeamsQuestions(UMA, teams, 'Design').includes(block('Strategy')[1]));
+});
+
+test('otherTeamsQuestions: a column one team scores and another shares is never hidden from the scorer', () => {
+  const teams = [
+    { name: 'Strategy', column: 'Are you applying to Strategy?', scoreFields: ['Why UMA & What do you hope to gain from being a part of UMA? (Max 200 words)'] },
+    { name: 'Design', column: 'Are you applying to Design?', scoreFields: ['Why UMA & What do you hope to gain from being a part of UMA? (Max 200 words)'] },
+  ];
+  assert.ok(!otherTeamsQuestions(UMA, teams, 'Strategy').includes('Why UMA & What do you hope to gain from being a part of UMA? (Max 200 words)'));
+});
+
+test('otherTeamsQuestions: the implicit team hides nothing', () => {
+  assert.deepEqual(otherTeamsQuestions(UMA, [IMPLICIT_TEAM(['Full Name'])], ''), []);
 });

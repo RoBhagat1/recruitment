@@ -16,6 +16,8 @@ interface AppData {
   fields: Record<string, string>;
   existingScores: Record<string, number>;
   existingComment: string;
+  completed?: boolean;
+  roundOpen?: boolean;
   graderProgress: { total: number; completed: number };
   csvHeaders: string[];
   scoreFields: string[];
@@ -38,6 +40,8 @@ export default function GraderScoringPage() {
   const [confirmConflict, setConfirmConflict] = useState(false);
   const [declaring, setDeclaring] = useState(false);
   const [conflictError, setConflictError] = useState('');
+  // A finished application opens read-only, as a record of what you submitted
+  const [editing, setEditing] = useState(false);
   const isOldLink = !/^\d+$/.test(applicationId ?? '');
 
   useEffect(() => {
@@ -52,6 +56,7 @@ export default function GraderScoringPage() {
     setSubmitError('');
     setConfirmConflict(false);
     setConflictError('');
+    setEditing(false);
     fetch(`/api/grader/${applicationId}`)
       .then((r) => r.json())
       .then((d) => {
@@ -102,7 +107,10 @@ export default function GraderScoringPage() {
         return;
       }
       if (!res.ok) { setSubmitError(data.error ?? 'Could not submit. Try again.'); return; }
-      if (data.nextApplicationId) {
+      // Saving an edit to a finished application goes back to the list
+      if (appData.completed) {
+        router.push('/grade');
+      } else if (data.nextApplicationId) {
         router.push(`/grade/${data.nextApplicationId}`);
       } else {
         router.push('/grade');
@@ -153,6 +161,7 @@ export default function GraderScoringPage() {
   const scoredCount = allScoredFields.filter((f) => scores[f] !== undefined).length;
   const totalScored = allScoredFields.length;
   const allScored = scoredCount === totalScored;
+  const viewing = !!appData.completed && !editing;
 
   return (
     <div className="min-h-screen bg-gray-50 pb-28">
@@ -195,6 +204,7 @@ export default function GraderScoringPage() {
               <ScoreSelector
                 value={scores[field] ?? null}
                 onChange={(n) => setScores((prev) => ({ ...prev, [field]: n }))}
+                disabled={viewing}
               />
             </div>
           </Card>
@@ -271,6 +281,7 @@ export default function GraderScoringPage() {
               <ScoreSelector
                 value={scores[field] ?? null}
                 onChange={(n) => setScores((prev) => ({ ...prev, [field]: n }))}
+                disabled={viewing}
               />
             </div>
           </Card>
@@ -279,6 +290,11 @@ export default function GraderScoringPage() {
         {/* Flags / comments */}
         <Card className="p-4">
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Flags / Comments</p>
+          {viewing ? (
+            <p className="text-sm text-gray-800 whitespace-pre-wrap">
+              {comment || <span className="text-gray-400 italic">No comments</span>}
+            </p>
+          ) : (
           <textarea
             value={comment}
             onChange={(e) => setComment(e.target.value)}
@@ -286,10 +302,11 @@ export default function GraderScoringPage() {
             rows={3}
             className="w-full text-sm text-gray-800 border border-gray-200 rounded-lg px-3 py-2 resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
+          )}
         </Card>
 
-        {/* Conflict of interest */}
-        <Card className="p-4">
+        {/* Conflict of interest: only before you've submitted (the server refuses it after) */}
+        {!appData.completed && <Card className="p-4">
           <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1">Conflict of interest</p>
           <p className="text-xs text-gray-500 mb-3">
             Friend, same club, Greek life, anything that makes it hard to be fair? Hand it off and it goes to another
@@ -304,13 +321,27 @@ export default function GraderScoringPage() {
               <Button variant="ghost" onClick={() => setConfirmConflict(false)}>Cancel</Button>
             </div>
           )}
-        </Card>
+        </Card>}
 
         {submitError && <StatusBanner message={submitError} type="error" />}
       </div>
 
+      {/* Viewing a finished application: back to the list, or edit while grading is open */}
+      {viewing && (
+        <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-4 z-10">
+          <div className="max-w-2xl mx-auto flex items-center justify-between gap-4">
+            <Button variant="ghost" onClick={() => router.push('/grade')}>← Back to your applications</Button>
+            {appData.roundOpen ? (
+              <Button variant="secondary" onClick={() => setEditing(true)}>Edit scores</Button>
+            ) : (
+              <span className="text-xs text-gray-500">Grading is closed, so this is read-only.</span>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Sticky submit bar */}
-      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-4 z-10">
+      {!viewing && <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-4 z-10">
         <div className="max-w-2xl mx-auto flex items-center justify-between gap-4">
           <div className="flex-1">
             <div className="w-full bg-gray-200 rounded-full h-1.5">
@@ -327,10 +358,10 @@ export default function GraderScoringPage() {
             disabled={!allScored}
             className="min-w-32"
           >
-            {allScored ? 'Submit →' : `${totalScored - scoredCount} remaining`}
+            {allScored ? (appData.completed ? 'Save changes' : 'Submit →') : `${totalScored - scoredCount} remaining`}
           </Button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
