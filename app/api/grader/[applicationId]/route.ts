@@ -103,6 +103,8 @@ export async function GET(
       scoreFields: team.scoreFields,
       customScoreFields: config?.custom_score_fields ?? [],
       graderInstructions: config?.grader_instructions ?? null,
+      // Drafts in the browser are kept per grader
+      graderEmail: grader.email,
       // No contact details from the chat / info session sheets (see forGraders)
       coffeeChats: forGraders(await getCoffeeChats(appId), config?.hidden_fields ?? []),
       // Which sheets were uploaded this round, so "none found" means something
