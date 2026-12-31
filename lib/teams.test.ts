@@ -197,3 +197,14 @@ test('questionBlocks: no lookbehind in the patterns (older Safari)', async () =>
   const src = (await import('node:fs')).readFileSync(new URL('./teams.ts', import.meta.url), 'utf8');
   assert.ok(!src.includes('(?<'));
 });
+
+test('otherTeamsQuestions: "Product Design" keeps its block when its column says "the UMA Product Design team"', () => {
+  const H = ['Are you applying to Design?', 'Are you applying to the UMA Product Design team?',
+    '1) Why the Design Team?', '2) d2', '1) Why the Product Design Team?', '2) pd2'];
+  const teams = [
+    { name: 'Design', column: H[0], scoreFields: [H[2]] },
+    { name: 'Product Design', column: H[1], scoreFields: [H[4]] },
+  ];
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Design'), [H[4], H[5]]);
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Product Design'), [H[2], H[3]]);
+});

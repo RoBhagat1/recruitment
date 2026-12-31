@@ -62,12 +62,16 @@ export function questionBlocks(headers: string[], names: string[], aliases: Reco
   // whitespace, line breaks included, between the words of a name
   const pattern = (alias: string, suffix: string) =>
     new RegExp(`(?:^|[^\\w])${escapeRe(alias.trim()).replace(/\s+/g, '\\s+')}${suffix}(?![\\w])`, 'i');
-  // Every team's own name is tried before any alias, longest first within each
-  const byLength = (x: { alias: string }, y: { alias: string }) => y.alias.length - x.alias.length;
+  // Longest name first, so "Product Design" beats "Design"; on a tie a team's
+  // own name beats an alias, and an alias that is another team's own name is
+  // dropped (it can never take that team's block)
+  const own = new Set(names.map((n) => n.trim().toLowerCase()));
   const candidates = [
-    ...names.filter((n) => n.trim()).map((n) => ({ n, alias: n })).sort(byLength),
-    ...names.flatMap((n) => (Object.hasOwn(aliases, n) ? aliases[n] : []).filter((a) => a.trim()).map((alias) => ({ n, alias }))).sort(byLength),
-  ];
+    ...names.filter((n) => n.trim()).map((n) => ({ n, alias: n, mine: true })),
+    ...names.flatMap((n) => (Object.hasOwn(aliases, n) ? aliases[n] : [])
+      .filter((a) => a.trim() && !own.has(a.trim().toLowerCase()))
+      .map((alias) => ({ n, alias, mine: false }))),
+  ].sort((x, y) => y.alias.trim().length - x.alias.trim().length || Number(y.mine) - Number(x.mine));
   const owner = (h: string) =>
     candidates.find((c) => pattern(c.alias, '\\s+team').test(h))?.n ??
     candidates.find((c) => pattern(c.alias, '').test(h))?.n ?? null;
