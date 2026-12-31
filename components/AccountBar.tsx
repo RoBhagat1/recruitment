@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import SignOutButton from '@/components/SignOutButton';
 
 export default function AccountBar({ email }: { email: string }) {
   return (
@@ -9,14 +10,7 @@ export default function AccountBar({ email }: { email: string }) {
           <span className="text-sm font-light opacity-90">recruitment</span>
         </Link>
         <span className="ml-auto hidden sm:inline text-xs font-light opacity-90">Signed in as {email}</span>
-        <form method="post" action="/api/auth/logout">
-          <button
-            type="submit"
-            className="rounded-full border border-white/80 px-3 py-1 text-xs text-white hover:bg-white/15 cursor-pointer"
-          >
-            sign out
-          </button>
-        </form>
+        <SignOutButton />
       </div>
     </header>
   );
