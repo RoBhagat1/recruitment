@@ -1,5 +1,6 @@
 'use client';
 
+import { MIN_APPS_TO_CALIBRATE } from '@/lib/normalize';
 import { useState, useEffect, Fragment } from 'react';
 import { useRouter } from 'next/navigation';
 import Card from '@/components/ui/Card';
@@ -128,7 +129,7 @@ export default function FinalizePage() {
               Scores were normalized so that harder and easier graders are weighted equally.
               Each score was compared to that grader&apos;s own average and spread (standard deviation), then put
               back on the group&apos;s 1&ndash;5 scale. Harsh vs. easy graders and narrow vs. wide graders count the same.
-              Graders who finished fewer than 5 applications on a team keep their raw scores, since a handful of applications can&apos;t show how they grade.
+              Graders who finished fewer than {MIN_APPS_TO_CALIBRATE} applications on a team keep their raw scores (when others finished more), since a handful of applications can&apos;t show how they grade.
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {data.normalizationFactors.map((f) => (

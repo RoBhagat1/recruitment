@@ -55,11 +55,13 @@ export function normalizeScores(
     if (!appsOf.has(r.graderId)) appsOf.set(r.graderId, new Set());
     appsOf.get(r.graderId)!.add(r.applicationId);
   }
-  const isCalibrated = (gid: number) => appsOf.get(gid)!.size >= minApps;
+  // If no one reaches the minimum (a small round), calibrate everyone as before:
+  // the minimum is for a late or light grader among graders with full loads
+  const anyReach = [...appsOf.values()].some((s) => s.size >= minApps);
+  const isCalibrated = (gid: number) => !anyReach || appsOf.get(gid)!.size >= minApps;
 
-  // The group scale comes from calibrated graders only (everyone, if none are)
-  const anyCalibrated = [...appsOf.keys()].some(isCalibrated);
-  const all = rows.filter((r) => !anyCalibrated || isCalibrated(r.graderId)).map((r) => r.score);
+  // The group scale comes from calibrated graders only
+  const all = rows.filter((r) => isCalibrated(r.graderId)).map((r) => r.score);
   const groupMean = mean(all);
   // If every score in the round is identical there is no spread to match; use 1
   const groupSd = sd(all, groupMean) || 1;

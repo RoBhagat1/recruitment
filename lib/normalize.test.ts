@@ -91,3 +91,11 @@ test('minApps counts applications, not individual question scores', () => {
   assert.equal(factors.find((f) => f.graderId === 3)!.calibrated, false);
   assert.equal(factors.find((f) => f.graderId === 1)!.calibrated, true);
 });
+
+test('if no grader reaches minApps, everyone is calibrated as before (small rounds)', () => {
+  const data = [...rows(1, { 1: 1, 2: 2, 3: 3 }), ...rows(2, { 1: 3, 2: 4, 3: 5 })];
+  const withMin = normalizeScores(data, [1, 2, 3], {}, { minApps: 5 });
+  const old = normalizeScores(data, [1, 2, 3], {}, { minApps: 1 });
+  assert.deepEqual([...withMin.finalScores], [...old.finalScores]);
+  assert.ok(withMin.factors.every((f) => f.calibrated));
+});
