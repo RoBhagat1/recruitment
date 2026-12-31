@@ -104,6 +104,7 @@ export default function AssignmentsPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) { setAddError(json.error ?? 'Could not add the grader.'); return; }
+      setReassignError('');
       setSuccessMsg(`Added ${json.name}. They have no applications yet: use "Reassign to…" on a pending application to give them one.`);
       setAdding(false);
       setNewName(''); setNewEmail(''); setNewTeams([]);
@@ -186,7 +187,8 @@ export default function AssignmentsPage() {
               {addError && <StatusBanner message={addError} type="error" />}
               <div className="flex gap-2">
                 <Button type="submit" loading={saving}>Add grader</Button>
-                <Button type="button" variant="ghost" onClick={() => { setAdding(false); setAddError(''); }}>Cancel</Button>
+                <Button type="button" variant="ghost" disabled={saving}
+                  onClick={() => { setAdding(false); setAddError(''); setNewName(''); setNewEmail(''); setNewTeams([]); }}>Cancel</Button>
               </div>
             </form>
           </Card>
@@ -261,7 +263,10 @@ export default function AssignmentsPage() {
                           <option value="">{reassigning === a.assignmentId ? 'Moving…' : 'Reassign to…'}</option>
                           {(data.eligible[a.assignmentId] ?? []).length > 0 ? (
                             <>
-                              <option value="auto">Fewest assignments (auto)</option>
+                              {/* Graders added later are never picked automatically */}
+                              {data.graders.some((g) => !g.manualOnly && (data.eligible[a.assignmentId] ?? []).includes(g.id)) && (
+                                <option value="auto">Fewest assignments (auto)</option>
+                              )}
                               {data.graders
                                 .filter((g) => (data.eligible[a.assignmentId] ?? []).includes(g.id))
                                 .map((g) => (

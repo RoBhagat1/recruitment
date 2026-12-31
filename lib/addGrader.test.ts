@@ -34,3 +34,8 @@ test('without teams: any teams sent are ignored', () => {
   assert.deepEqual(parseNewGrader({ name: 'Pat', email: 'pat@test.edu', teams: ['Strategy'] }, existing, []),
     { ok: true, grader: { name: 'Pat', email: 'pat@test.edu', teams: [] } });
 });
+
+test('odd input is refused, not a crash', () => {
+  assert.equal(parseNewGrader({ name: 'Pat', email: 'pat@test.edu', teams: [{ toString: 1 }] }, existing, ['Strategy']).ok, false);
+  assert.equal(parseNewGrader({ name: 'Pat', email: `${'a'.repeat(250)}@test.edu` }, existing, []).ok, false);
+});

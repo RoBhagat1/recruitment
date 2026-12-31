@@ -54,7 +54,9 @@ export default function GraderHomePage() {
   );
 
   const firstPending = data.assignments.find((a) => a.status === 'pending');
-  const allDone = data.progress.completed === data.progress.total;
+  // A grader added mid-round has nothing until an admin gives them applications
+  const noneYet = data.progress.total === 0;
+  const allDone = !noneYet && data.progress.completed === data.progress.total;
 
   return (
     <div className="min-h-screen bg-gray-50 py-12 px-4">
@@ -70,7 +72,11 @@ export default function GraderHomePage() {
             </div>
           </div>
           <ProgressBar value={data.progress.completed} max={data.progress.total} label="Applications graded" />
-          {allDone ? (
+          {noneYet ? (
+            <div className="mt-4">
+              <StatusBanner message="You don't have any applications yet. An admin will give you some; check back here." type="info" />
+            </div>
+          ) : allDone ? (
             <div className="mt-4">
               <StatusBanner message="You've completed all your assigned applications! Thank you." type="success" />
             </div>

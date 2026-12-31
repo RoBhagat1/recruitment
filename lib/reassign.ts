@@ -59,7 +59,9 @@ export async function reassignAssignment(db: Client, assignmentId: number, toGra
     return {
       ok: false,
       status: 409,
-      error: 'No other grader can take this application: everyone else is already on it or has a conflict.',
+      error: allGraders.rows.some((r) => r.manual_only && r.id !== fromGraderId && !excludedIds.has(r.id as number))
+        ? 'Only a grader you added later is free for this one, and they only get applications you pick for them: choose them from the list.'
+        : 'No other grader can take this application: everyone else is already on it or has a conflict.',
       noReplacement: true,
     };
   }
