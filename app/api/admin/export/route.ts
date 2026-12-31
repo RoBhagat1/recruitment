@@ -6,6 +6,14 @@ import { validateAdminRequest, unauthorized } from '@/lib/auth';
 import { toSafeCsv } from '@/lib/exportCsv';
 import { teamsOf, appliesTo } from '@/lib/teams';
 
+/** Set a column without overwriting one already in the row (an applicant
+ *  answer or score column with the same name): add " (2)", " (3)"… instead. */
+function putUnique(row: Record<string, string | number | null>, key: string, value: string) {
+  let k = key;
+  for (let n = 2; Object.hasOwn(row, k); n++) k = `${key} (${n})`;
+  row[k] = value;
+}
+
 // One row per applicant per team they applied to (one row per applicant when
 // the round has no teams), best-ranked first.
 export async function GET(req: NextRequest) {
@@ -64,10 +72,10 @@ export async function GET(req: NextRequest) {
               row[`grader_${i + 1}_${field}`] = scores[field] ?? null;
             }
             // Their Flags / Comments note
-            row[`grader_${i + 1}_notes`] = (g.comment as string | null) ?? '';
+            putUnique(row, `grader_${i + 1}_notes`, (g.comment as string | null) ?? '');
           });
         // The admin's own note on the applicant (dashboard)
-        row.admin_note = (a.admin_note as string | null) ?? '';
+        putUnique(row, 'admin_note', (a.admin_note as string | null) ?? '');
         rows.push({ sortRank: rank ?? Number.MAX_SAFE_INTEGER, rowIndex: a.row_index as number, teamIndex, row });
       });
     }
