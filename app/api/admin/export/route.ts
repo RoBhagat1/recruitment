@@ -20,9 +20,9 @@ export async function GET(req: NextRequest) {
     const hasTeams = !(teams.length === 1 && teams[0].name === '');
     const customFields = config.custom_score_fields ?? [];
 
-    const appsResult = await db.execute(`SELECT id, row_index, fields FROM applications ORDER BY row_index ASC`);
+    const appsResult = await db.execute(`SELECT id, row_index, fields, admin_note FROM applications ORDER BY row_index ASC`);
     const asgnResult = await db.execute(`
-      SELECT asgn.id, asgn.application_id, asgn.team, g.name as grader_name
+      SELECT asgn.id, asgn.application_id, asgn.team, asgn.comment, g.name as grader_name
       FROM assignments asgn JOIN graders g ON g.id = asgn.grader_id
       ORDER BY asgn.id ASC
     `);
@@ -63,7 +63,11 @@ export async function GET(req: NextRequest) {
             for (const field of [...t.scoreFields, ...customFields]) {
               row[`grader_${i + 1}_${field}`] = scores[field] ?? null;
             }
+            // Their Flags / Comments note
+            row[`grader_${i + 1}_notes`] = (g.comment as string | null) ?? '';
           });
+        // The admin's own note on the applicant (dashboard)
+        row.admin_note = (a.admin_note as string | null) ?? '';
         rows.push({ sortRank: rank ?? Number.MAX_SAFE_INTEGER, rowIndex: a.row_index as number, teamIndex, row });
       });
     }
