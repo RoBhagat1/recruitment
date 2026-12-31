@@ -95,14 +95,14 @@ export default function FinalizePage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-4xl mx-auto py-10 px-4 space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-3xl font-light tracking-tight text-uma-rust">Final Results{team ? `: ${team}` : ''}</h1>
             <p className="text-gray-500 text-sm mt-1">
               {ranked.length} applications ranked{topN !== null && ` · ${selectedCount} selected (top ${topN})`}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => router.push('/admin/dashboard')}>← Dashboard</Button>
             <a href="/api/admin/export" download>
               <Button variant="secondary">Export CSV</Button>
@@ -129,7 +129,7 @@ export default function FinalizePage() {
               Scores were normalized so that harder and easier graders are weighted equally.
               Each score was compared to that grader&apos;s own average and spread (standard deviation), then put
               back on the group&apos;s 1&ndash;5 scale. Harsh vs. easy graders and narrow vs. wide graders count the same.
-              Graders who finished fewer than {MIN_APPS_TO_CALIBRATE} applications on a team keep their raw scores (when others finished more), since a handful of applications can&apos;t show how they grade.
+              {` Graders who finished fewer than ${MIN_APPS_TO_CALIBRATE} applications on a team keep their raw scores (when others finished more), since a handful of applications can't show how they grade.`}
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {data.normalizationFactors.map((f) => (
@@ -166,10 +166,10 @@ export default function FinalizePage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
-                <th className="text-left p-4 font-medium text-gray-600 w-16">Rank</th>
-                <th className="text-left p-4 font-medium text-gray-600">Applicant</th>
-                <th className="text-left p-4 font-medium text-gray-600">Graders</th>
-                <th className="text-right p-4 font-medium text-gray-600 w-24">Avg Score</th>
+                <th className="text-left p-3 sm:p-4 font-medium text-gray-600 w-16">Rank</th>
+                <th className="text-left p-3 sm:p-4 font-medium text-gray-600">Applicant</th>
+                <th className="hidden sm:table-cell text-left p-4 font-medium text-gray-600">Graders</th>
+                <th className="text-right p-3 sm:p-4 font-medium text-gray-600 w-20 sm:w-24">Avg Score</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -182,8 +182,8 @@ export default function FinalizePage() {
                       className={`${isSelected(app) ? 'bg-indigo-50/40 ' : ''}${isTied ? 'bg-yellow-50 cursor-pointer hover:bg-yellow-100' : 'hover:bg-gray-50'} transition-colors`}
                       onClick={isTied ? () => setExpandedId(expandedId === app.id ? null : app.id) : undefined}
                     >
-                      <td className="p-4">
-                        <div className="flex items-center gap-2">
+                      <td className="p-3 sm:p-4">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                           <span className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold
                             ${app.rank === 1 ? 'bg-yellow-400 text-white' :
                               app.rank === 2 ? 'bg-gray-300 text-white' :
@@ -194,15 +194,25 @@ export default function FinalizePage() {
                           {isSelected(app) && <Badge label="Selected" color="green" />}
                         </div>
                       </td>
-                      <td className="p-4">
-                        <p className="font-medium text-gray-800">
+                      <td className="p-3 sm:p-4">
+                        <p className="font-medium text-gray-800 break-words">
                           {applicantLabel(data.csvHeaders, app.fields, app.rowIndex)}
                         </p>
                         {contextFields.filter((f) => app.fields[f] && !applicantLabel(data.csvHeaders, app.fields, app.rowIndex).includes(app.fields[f])).slice(0, 2).map((f) => (
                           <p key={f} className="text-xs text-gray-500">{app.fields[f]}</p>
                         ))}
+                        {/* Phones: graders under the name (the Graders column is hidden) */}
+                        <div className="flex gap-1.5 flex-wrap mt-1.5 sm:hidden">
+                          {app.assignments.map((a, i) => (
+                            <Badge
+                              key={i}
+                              label={`${a.graderName}: ${a.total ?? '–'}`}
+                              color={a.status === 'completed' ? 'green' : 'yellow'}
+                            />
+                          ))}
+                        </div>
                       </td>
-                      <td className="p-4">
+                      <td className="hidden sm:table-cell p-4">
                         <div className="flex gap-2 flex-wrap">
                           {app.assignments.map((a, i) => (
                             <Badge
@@ -213,7 +223,7 @@ export default function FinalizePage() {
                           ))}
                         </div>
                       </td>
-                      <td className="p-4 text-right">
+                      <td className="p-3 sm:p-4 text-right">
                         <span className="text-lg font-bold text-indigo-700">
                           {app.finalScore !== null ? app.finalScore.toFixed(2) : '–'}
                         </span>

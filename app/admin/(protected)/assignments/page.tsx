@@ -171,14 +171,14 @@ export default function AssignmentsPage() {
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-5xl mx-auto py-10 px-4 space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-3xl font-light tracking-tight text-uma-rust">Edit Assignments</h1>
             <p className="text-gray-500 text-sm mt-1">
               Reassign pending applications between graders. Completed assignments cannot be moved.
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {data.status === 'active' && !adding && (
               <Button disabled={removing !== null} onClick={() => { setAdding(true); setAddError(''); }}>+ Add grader</Button>
             )}
@@ -286,10 +286,11 @@ export default function AssignmentsPage() {
                   return (
                     <div
                       key={a.assignmentId}
-                      className={`flex items-center gap-3 px-4 py-2.5 ${isDone ? 'bg-green-50/40' : ''}`}
+                      className={`flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 ${isDone ? 'bg-green-50/40' : ''}`}
                     >
                       <span className="text-xs text-gray-400 w-6 shrink-0">#{a.rowIndex + 1}</span>
-                      <span className={`flex-1 text-sm truncate ${isDone ? 'text-gray-400' : 'text-gray-800'}`}>
+                      {/* Full name on phones (wraps); the team and Reassign drop below when needed */}
+                      <span className={`flex-1 min-w-0 text-sm break-words sm:truncate ${isDone ? 'text-gray-400' : 'text-gray-800'}`}>
                         {label}
                       </span>
                       {a.team && <span className="text-xs text-gray-500 shrink-0">{a.team}</span>}
