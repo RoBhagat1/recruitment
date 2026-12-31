@@ -307,6 +307,37 @@ export default function AdminDashboardPage() {
           </Card>
         )}
 
+        {/* Applications short of 2 graders (usually a conflict with no one free to take over) */}
+        {data.status === 'active' && (() => {
+          const short = data.applications.flatMap((a) =>
+            (hasTeams ? a.teams : ['']).flatMap((t) => {
+              const n = a.assignments.filter((x) => x.team === t).length;
+              return n < 2 ? [{ id: a.id, label: applicantLabel(data.csvHeaders, a.fields, a.rowIndex), team: t, n }] : [];
+            }));
+          if (short.length === 0) return null;
+          return (
+            <Card className="p-5 border-red-200 bg-red-50">
+              <h2 className="font-semibold text-red-900">
+                {short.length === 1 ? '1 application is' : `${short.length} applications are`} missing a grader
+              </h2>
+              <p className="text-sm text-red-800 mt-1">
+                Each application needs 2 graders{hasTeams ? ' on each team it applied to' : ''}. This usually happens when someone declares a conflict and no one else is free.
+                Add a grader or reassign one on Edit Assignments.
+              </p>
+              <ul className="text-sm text-red-900 mt-2 space-y-0.5">
+                {short.map((s) => (
+                  <li key={`${s.id}-${s.team}`}>
+                    {s.label}{s.team ? ` (${s.team})` : ''}: {s.n === 0 ? 'no graders' : '1 grader'}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-3">
+                <Button variant="ghost" onClick={() => router.push('/admin/assignments')}>Go to Edit Assignments</Button>
+              </div>
+            </Card>
+          );
+        })()}
+
         {/* Progress */}
         <Card className="p-6">
           <h2 className="font-semibold text-gray-800 mb-4">Overall Progress</h2>

@@ -17,9 +17,16 @@ export interface NormalizationFactor {
   graderName: string;
   rawMean: number;
   rawSd: number;
-  /** groupMean - graderMean: how far this grader's average sits from the group's */
+  /** groupMean - graderMean: how far this grader's average sits from the group's (0 when not calibrated) */
   adjustment: number;
+  /** Number of applications this grader scored on this team */
+  apps: number;
+  /** False when they scored too few applications to measure their habits: raw scores used */
+  calibrated: boolean;
 }
+
+/** Graders with fewer finished applications than this keep their raw scores */
+export const MIN_APPS_TO_CALIBRATE = 5;
 
 export interface NormalizationResult {
   factors: NormalizationFactor[];
@@ -35,12 +42,26 @@ const round2 = (x: number) => Math.round(x * 100) / 100;
 export function normalizeScores(
   rows: ScoreRow[],
   applicationIds: number[],
-  graderNames: Record<number, string> = {}
+  graderNames: Record<number, string> = {},
+  { minApps = MIN_APPS_TO_CALIBRATE }: { minApps?: number } = {}
 ): NormalizationResult {
   const finalScores = new Map<number, number | null>(applicationIds.map((id) => [id, null]));
   if (rows.length === 0) return { factors: [], adjusted: [], finalScores };
 
-  const all = rows.map((r) => r.score);
+  // Applications per grader: too few and their average says more about the
+  // applications they happened to get than about how they grade
+  const appsOf = new Map<number, Set<number>>();
+  for (const r of rows) {
+    if (!appsOf.has(r.graderId)) appsOf.set(r.graderId, new Set());
+    appsOf.get(r.graderId)!.add(r.applicationId);
+  }
+  // If no one reaches the minimum (a small round), calibrate everyone as before:
+  // the minimum is for a late or light grader among graders with full loads
+  const anyReach = [...appsOf.values()].some((s) => s.size >= minApps);
+  const isCalibrated = (gid: number) => !anyReach || appsOf.get(gid)!.size >= minApps;
+
+  // The group scale comes from calibrated graders only
+  const all = rows.filter((r) => isCalibrated(r.graderId)).map((r) => r.score);
   const groupMean = mean(all);
   // If every score in the round is identical there is no spread to match; use 1
   const groupSd = sd(all, groupMean) || 1;
@@ -62,6 +83,7 @@ export function normalizeScores(
 
   const adjusted = rows.map((r) => {
     const g = stats.get(r.graderId)!;
+    if (!isCalibrated(r.graderId)) return { ...r, adjusted: r.score };
     return { ...r, adjusted: groupMean + ((r.score - g.mean) / g.sd) * groupSd };
   });
 
@@ -80,7 +102,9 @@ export function normalizeScores(
     graderName: graderNames[gid] ?? `Grader ${gid}`,
     rawMean: round2(g.mean),
     rawSd: round2(g.rawSd),
-    adjustment: round2(groupMean - g.mean),
+    adjustment: isCalibrated(gid) ? round2(groupMean - g.mean) : 0,
+    apps: appsOf.get(gid)!.size,
+    calibrated: isCalibrated(gid),
   }));
 
   return { factors, adjusted, finalScores };
