@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectTeams, appliesTo, teamsOf, parseTeams, IMPLICIT_TEAM, otherTeamsQuestions } from './teams.ts';
+import { detectTeams, appliesTo, teamsOf, parseTeams, IMPLICIT_TEAM, otherTeamsQuestions, questionBlocks } from './teams.ts';
 
 // The real UMA Fall 2026 application's column headers (question text only)
 const UMA = [
@@ -161,4 +161,27 @@ test('otherTeamsQuestions: a team renamed in setup still has its block found by 
     { name: 'Creative', column: H[1], scoreFields: [H[4]] },
   ];
   assert.deepEqual(otherTeamsQuestions(H, teams, 'Strat'), [H[4], H[5]]);
+});
+
+test('questionBlocks: a longer team name wins over one inside it', () => {
+  const H = ['1) Why the UMA Design Team?', '2) d2', '1) Why the UMA Product Design Team?', '2) pd2'];
+  const b = questionBlocks(H, ['Design', 'Product Design']);
+  assert.deepEqual(b['Design'], [H[0], H[1]]);
+  assert.deepEqual(b['Product Design'], [H[2], H[3]]);
+});
+
+test('questionBlocks: names ending in punctuation, and line breaks inside a name', () => {
+  const H = ['1) Why Events (Spring) team?', '2) e2', '1) Why the Social\nMedia Team?', '2) sm2'];
+  const b = questionBlocks(H, ['Events (Spring)', 'Social Media']);
+  assert.deepEqual(b['Events (Spring)'], [H[0], H[1]]);
+  assert.deepEqual(b['Social Media'], [H[2], H[3]]);
+});
+
+test('otherTeamsQuestions: block found by the team name when the Yes/No column words it differently', () => {
+  const H = ['Are you applying to Strategy?', 'Are you applying to the UMA Design team?', '1) Strategy Team: why?', '2) s2', '1) Why the Design team?', '2) d2'];
+  const teams = [
+    { name: 'Strategy', column: H[0], scoreFields: [H[2]] },
+    { name: 'Design', column: H[1], scoreFields: [H[4]] },
+  ];
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Strategy'), [H[4], H[5]]);
 });

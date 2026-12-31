@@ -51,13 +51,22 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Each named team's numbered question block. A block starts at a "1)"
  *  question naming the team and runs through the numbered questions after it.
- *  "<name> Team" in the header wins over the name alone, so "1) Events Team:
- *  your event strategy" belongs to Events, not Strategy. */
-export function questionBlocks(headers: string[], names: string[]): Record<string, string[]> {
+ *  "<name> Team" in the header wins over the name alone (so "1) Events Team:
+ *  your event strategy" belongs to Events, not Strategy), and a longer name
+ *  wins over one inside it ("Product Design" over "Design"). `aliases` gives
+ *  other names a team may go by in the headers. */
+export function questionBlocks(headers: string[], names: string[], aliases: Record<string, string[]> = {}): Record<string, string[]> {
   const out: Record<string, string[]> = Object.fromEntries(names.map((n) => [n, []]));
+  // Word edges that also work next to punctuation ("Events (Spring)"), and any
+  // whitespace, line breaks included, between the words of a name
+  const pattern = (alias: string, suffix: string) =>
+    new RegExp(`(?<![\\w])${escapeRe(alias.trim()).replace(/\s+/g, '\\s+')}${suffix}(?![\\w])`, 'i');
+  const candidates = names
+    .flatMap((n) => [n, ...(Object.hasOwn(aliases, n) ? aliases[n] : [])].filter((a) => a.trim()).map((alias) => ({ n, alias })))
+    .sort((x, y) => y.alias.length - x.alias.length);
   const owner = (h: string) =>
-    names.find((n) => new RegExp(`\\b${escapeRe(n)}\\s+team\\b`, 'i').test(h)) ??
-    names.find((n) => new RegExp(`\\b${escapeRe(n)}\\b`, 'i').test(h)) ?? null;
+    candidates.find((c) => pattern(c.alias, '\\s+team').test(h))?.n ??
+    candidates.find((c) => pattern(c.alias, '').test(h))?.n ?? null;
   let current: string | null = null;
   for (const h of headers) {
     const num = h.match(NUMBERED);
@@ -125,7 +134,8 @@ export function otherTeamsQuestions(headers: string[], teams: Team[], myTeam: st
   // team). The name in the headers is the one in the team's Yes/No column, in
   // case the admin renamed the team in setup.
   const named = teams.filter((t) => t.column !== null).map((t) => ({ team: t, label: t.column!.trim().match(APPLYING)?.[1].trim() || t.name }));
-  const blocks = questionBlocks(headers, named.map((x) => x.label));
+  // ...and by the team's own name, in case the column words it differently
+  const blocks = questionBlocks(headers, named.map((x) => x.label), Object.fromEntries(named.map((x) => [x.label, [x.team.name]])));
   const blockOf = (t: Team) => blocks[named.find((x) => x.team === t)?.label ?? ''] ?? [];
   const mine = teams.find((t) => t.name === myTeam);
   const others = teams.filter((t) => t !== mine);
