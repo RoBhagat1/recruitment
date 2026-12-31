@@ -132,3 +132,33 @@ test('otherTeamsQuestions: a column one team scores and another shares is never 
 test('otherTeamsQuestions: the implicit team hides nothing', () => {
   assert.deepEqual(otherTeamsQuestions(UMA, [IMPLICIT_TEAM(['Full Name'])], ''), []);
 });
+
+test('otherTeamsQuestions: another team\'s questions stay hidden even if its "1)" mentions my team\'s name', () => {
+  const H = ['Are you applying to Strategy?', 'Are you applying to Events?', '1) Strategy Team: why?', '2) s2', '1) Events Team: your event strategy', '2) e2'];
+  const teams = [
+    { name: 'Strategy', column: H[0], scoreFields: ['1) Strategy Team: why?'] },
+    { name: 'Events', column: H[1], scoreFields: ['1) Events Team: your event strategy', '2) e2'] },
+  ];
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Strategy'), ['1) Events Team: your event strategy', '2) e2']);
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Events'), ['1) Strategy Team: why?', '2) s2']);
+});
+
+test('otherTeamsQuestions: an essay like "Why are you applying to UMA?" is not mistaken for a team', () => {
+  const H = ['Why are you applying to UMA?', 'Are you applying to Strategy?', 'Are you applying to Design?',
+    '1) Interest in the UMA Strategy Team', '2) s2', '1) Interest in the UMA Design Team', '2) d2'];
+  const teams = [
+    { name: 'Strategy', column: H[1], scoreFields: [H[3]] },
+    { name: 'Design', column: H[2], scoreFields: [H[5]] },
+  ];
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Strategy'), [H[5], H[6]]);
+  assert.ok(!otherTeamsQuestions(H, teams, 'Strategy').includes(H[0]));
+});
+
+test('otherTeamsQuestions: a team renamed in setup still has its block found by its column', () => {
+  const H = ['Are you applying to Strategy?', 'Are you applying to Design?', '1) Strategy Team: why?', '2) s2', '1) Design Team: why?', '2) d2'];
+  const teams = [
+    { name: 'Strat', column: H[0], scoreFields: [H[2]] },
+    { name: 'Creative', column: H[1], scoreFields: [H[4]] },
+  ];
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Strat'), [H[4], H[5]]);
+});

@@ -42,18 +42,30 @@ export function detectTeams(headers: string[], rows?: Record<string, string>[]):
       teams.push({ name: m[1].trim(), column: h, questions: [] });
     }
   }
-  // A block starts at a "1)" question naming the team and runs through the
-  // numbered questions after it
-  let current: DetectedTeam | null = null;
+  const blocks = questionBlocks(headers, teams.map((t) => t.name));
+  for (const t of teams) t.questions = blocks[t.name];
+  return teams;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Each named team's numbered question block. A block starts at a "1)"
+ *  question naming the team and runs through the numbered questions after it.
+ *  "<name> Team" in the header wins over the name alone, so "1) Events Team:
+ *  your event strategy" belongs to Events, not Strategy. */
+export function questionBlocks(headers: string[], names: string[]): Record<string, string[]> {
+  const out: Record<string, string[]> = Object.fromEntries(names.map((n) => [n, []]));
+  const owner = (h: string) =>
+    names.find((n) => new RegExp(`\\b${escapeRe(n)}\\s+team\\b`, 'i').test(h)) ??
+    names.find((n) => new RegExp(`\\b${escapeRe(n)}\\b`, 'i').test(h)) ?? null;
+  let current: string | null = null;
   for (const h of headers) {
     const num = h.match(NUMBERED);
     if (!num) { current = null; continue; }
-    if (num[1] === '1') {
-      current = teams.find((t) => new RegExp(`\\b${t.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(h)) ?? null;
-    }
-    if (current) current.questions.push(h);
+    if (num[1] === '1') current = owner(h);
+    if (current) out[current].push(h);
   }
-  return teams;
+  return out;
 }
 
 /** Did this applicant apply to this team? */
@@ -108,11 +120,18 @@ export function parseTeams(
  *  design-only "4)"), so they don't fall through into "Applicant Info". A
  *  column this team scores, or that sits in this team's own block, stays. */
 export function otherTeamsQuestions(headers: string[], teams: Team[], myTeam: string): string[] {
-  const blocks = detectTeams(headers);
-  const blockOf = (t: Team) =>
-    t.column === null ? [] : (blocks.find((b) => b.column === t.column) ?? blocks.find((b) => b.name.toLowerCase() === t.name.toLowerCase()))?.questions ?? [];
+  // Blocks come from the round's own teams only (never re-detected from the
+  // headers, where an essay like "Why are you applying to UMA?" could pose as a
+  // team). The name in the headers is the one in the team's Yes/No column, in
+  // case the admin renamed the team in setup.
+  const named = teams.filter((t) => t.column !== null).map((t) => ({ team: t, label: t.column!.trim().match(APPLYING)?.[1].trim() || t.name }));
+  const blocks = questionBlocks(headers, named.map((x) => x.label));
+  const blockOf = (t: Team) => blocks[named.find((x) => x.team === t)?.label ?? ''] ?? [];
   const mine = teams.find((t) => t.name === myTeam);
-  const keep = new Set(mine ? [...mine.scoreFields, ...blockOf(mine)] : []);
-  const hide = new Set(teams.filter((t) => t !== mine).flatMap((t) => [...t.scoreFields, ...blockOf(t)]));
+  const others = teams.filter((t) => t !== mine);
+  const othersScored = new Set(others.flatMap((t) => t.scoreFields));
+  // What I score always stays; my own block stays unless another team scores it
+  const keep = new Set(mine ? [...mine.scoreFields, ...blockOf(mine).filter((h) => !othersScored.has(h))] : []);
+  const hide = new Set(others.flatMap((t) => [...t.scoreFields, ...blockOf(t)]));
   return headers.filter((h) => hide.has(h) && !keep.has(h));
 }
