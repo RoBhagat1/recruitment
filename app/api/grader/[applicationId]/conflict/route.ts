@@ -57,7 +57,8 @@ export async function POST(
     }
     if (!result.ok) {
       return NextResponse.json(
-        { error: `${result.error} Your conflict is recorded; an admin will sort it out.` },
+        // The reassign errors are written for admins; a grader gets their own wording
+        { error: `${result.noReplacement ? 'No other grader is free for this one right now.' : result.error} Your conflict is recorded; an admin will sort it out.` },
         { status: result.status }
       );
     }
