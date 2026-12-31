@@ -8,7 +8,7 @@ import ScoreSelector from '@/components/ScoreSelector';
 import StatusBanner from '@/components/StatusBanner';
 import { CoffeeChatList } from '@/components/CoffeeChats';
 import type { CoffeeChat } from '@/lib/db';
-import { loadDraft, saveDraft, clearDraft } from '@/lib/draft';
+import { loadDraft, saveDraft, clearDraft, pruneDrafts } from '@/lib/draft';
 
 // Browser storage, or null where it's blocked (drafts then just aren't kept)
 const storage = () => { try { return window.localStorage; } catch { return null; } };
@@ -28,6 +28,7 @@ interface AppData {
   team?: string;
   customScoreFields: string[];
   graderInstructions: string | null;
+  graderEmail?: string;
   coffeeChats?: CoffeeChat[];
   uploaded?: { coffee_chat?: boolean; info_session?: boolean };
 }
@@ -51,6 +52,8 @@ export default function GraderScoringPage() {
   // form) and whether one was restored
   const [draftFor, setDraftFor] = useState<number | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
+  // Whether the last autosave actually stuck (the browser can block storage)
+  const [draftSaved, setDraftSaved] = useState(false);
   const isOldLink = !/^\d+$/.test(applicationId ?? '');
 
   useEffect(() => {
@@ -68,26 +71,33 @@ export default function GraderScoringPage() {
     setEditing(false);
     setDraftFor(null);
     setDraftRestored(false);
+    setDraftSaved(false);
+    // A slower load for an application you've already left must not land on
+    // this one (it would show, save and submit the wrong application)
+    let stale = false;
     fetch(`/api/grader/${applicationId}`)
       .then((r) => r.json())
       .then((d) => {
+        if (stale) return;
         if (d.error) { setError(d.error); return; }
+        pruneDrafts(storage());
         setAppData(d);
         const draft = d.completed ? null
-          : loadDraft(storage(), d.assignmentId, [...(d.scoreFields ?? []), ...(d.customScoreFields ?? [])]);
+          : loadDraft(storage(), d.graderEmail ?? '', d.assignmentId, [...(d.scoreFields ?? []), ...(d.customScoreFields ?? [])]);
         setScores({ ...(d.existingScores ?? {}), ...(draft?.scores ?? {}) });
         setComment(draft?.comment || (d.existingComment ?? ''));
         setDraftRestored(!!draft);
         setDraftFor(d.completed ? null : d.assignmentId);
         window.scrollTo(0, 0);
       })
-      .catch(() => setError('Network error'));
+      .catch(() => { if (!stale) setError('Network error'); });
+    return () => { stale = true; };
   }, [applicationId, isOldLink, router]);
 
   // Keep unsubmitted scores and notes as they change
   useEffect(() => {
     if (!appData || draftFor !== appData.assignmentId) return;
-    saveDraft(storage(), appData.assignmentId, { scores, comment });
+    setDraftSaved(saveDraft(storage(), appData.graderEmail ?? '', appData.assignmentId, { scores, comment }));
   }, [appData, draftFor, scores, comment]);
 
   const handleConflict = async () => {
@@ -97,7 +107,7 @@ export default function GraderScoringPage() {
       const res = await fetch(`/api/grader/${applicationId}/conflict`, { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) { setConflictError(data.error ?? 'Something went wrong.'); return; }
-      if (appData) { setDraftFor(null); clearDraft(storage(), appData.assignmentId); }
+      if (appData) { setDraftFor(null); clearDraft(storage(), appData.graderEmail ?? '', appData.assignmentId); }
       router.push('/grade');
     } catch {
       setConflictError('Network error. Please try again.');
@@ -131,7 +141,7 @@ export default function GraderScoringPage() {
       if (!res.ok) { setSubmitError(data.error ?? 'Could not submit. Try again.'); return; }
       // Submitted: the draft's job is done
       setDraftFor(null);
-      clearDraft(storage(), appData.assignmentId);
+      clearDraft(storage(), appData.graderEmail ?? '', appData.assignmentId);
       // Saving an edit to a finished application goes back to the list
       if (appData.completed) {
         router.push('/grade');
@@ -381,7 +391,7 @@ export default function GraderScoringPage() {
             </div>
             <p className="text-xs text-gray-500 mt-1">
               {scoredCount} of {totalScored} fields scored
-              {draftFor !== null && (scoredCount > 0 || comment.trim()) && <span className="text-gray-400"> · Draft saved on this device</span>}
+              {draftFor !== null && draftSaved && (scoredCount > 0 || comment.trim()) && <span className="text-gray-400"> · Draft saved on this device</span>}
             </p>
           </div>
           <Button
