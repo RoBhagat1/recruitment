@@ -62,6 +62,8 @@ export async function GET(req: NextRequest) {
           final_score: finalScore !== null ? Math.round(finalScore * 100) / 100 : null,
           ...fields,
         };
+        // The admin's own note on the applicant (dashboard), before the grader columns
+        putUnique(row, 'admin_note', (a.admin_note as string | null) ?? '');
         asgnResult.rows
           .filter((x) => x.application_id === appId && ((x.team as string) ?? '') === t.name)
           .forEach((g, i) => {
@@ -74,8 +76,6 @@ export async function GET(req: NextRequest) {
             // Their Flags / Comments note
             putUnique(row, `grader_${i + 1}_notes`, (g.comment as string | null) ?? '');
           });
-        // The admin's own note on the applicant (dashboard)
-        putUnique(row, 'admin_note', (a.admin_note as string | null) ?? '');
         rows.push({ sortRank: rank ?? Number.MAX_SAFE_INTEGER, rowIndex: a.row_index as number, teamIndex, row });
       });
     }
