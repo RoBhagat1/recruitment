@@ -35,13 +35,13 @@ export async function reassignAssignment(db: Client, assignmentId: number, toGra
     sql: `SELECT g.id, g.manual_only, COUNT(a.id) as total
           FROM graders g
           LEFT JOIN assignments a ON a.grader_id = g.id
-          WHERE ? = '' OR EXISTS (SELECT 1 FROM grader_teams t WHERE t.grader_id = g.id AND t.team = ?)
+          WHERE g.removed = 0 AND (? = '' OR EXISTS (SELECT 1 FROM grader_teams t WHERE t.grader_id = g.id AND t.team = ?))
           GROUP BY g.id
           ORDER BY total ASC, g.id ASC`,
     args: [team, team],
   });
   if (toGraderId !== undefined) {
-    const exists = await db.execute({ sql: `SELECT 1 FROM graders WHERE id = ?`, args: [toGraderId] });
+    const exists = await db.execute({ sql: `SELECT 1 FROM graders WHERE id = ? AND removed = 0`, args: [toGraderId] });
     if (exists.rows.length === 0) return { ok: false, status: 404, error: 'That grader is not in this round.' };
     if (!allGraders.rows.some((r) => r.id === toGraderId)) {
       return { ok: false, status: 409, error: `That grader isn't on the ${team} team. Pick one of its graders.` };

@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
 
     // All graders with assignment counts
     const gradersResult = await db.execute(`
-      SELECT g.id, g.name, g.email, g.manual_only,
+      SELECT g.id, g.name, g.email, g.manual_only, g.removed,
              COUNT(a.id) as total,
              SUM(CASE WHEN a.status = 'completed' THEN 1 ELSE 0 END) as completed
       FROM graders g
@@ -38,6 +38,8 @@ export async function GET(req: NextRequest) {
       email: r.email as string,
       // Added after setup: only gets applications an admin hands them
       manualOnly: !!r.manual_only,
+      // Removed mid-round: kept only for the work they finished
+      removed: !!r.removed,
       total: r.total as number,
       completed: r.completed as number,
       assignments: assignmentsResult.rows
@@ -73,6 +75,7 @@ export async function GET(req: NextRequest) {
       const busy = takenByApp.get(a.application_id as number) ?? new Set();
       const team = (a.team as string) ?? '';
       eligible[a.assignment_id as number] = gradersResult.rows
+        .filter((g) => !g.removed)
         .map((g) => g.id as number)
         .filter((id) => !busy.has(id) && onTeam(id, team));
     }

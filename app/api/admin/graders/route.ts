@@ -20,11 +20,27 @@ export async function POST(req: NextRequest) {
 
     const db = getDb();
     const body = await req.json().catch(() => null);
-    const emails = (await db.execute(`SELECT email FROM graders`)).rows.map((r) => r.email as string);
+    const rows = (await db.execute(`SELECT id, email, removed FROM graders`)).rows;
+    const emails = rows.filter((r) => !r.removed).map((r) => r.email as string);
     const teamNames = (config.teams ?? []).map((t) => t.name).filter(Boolean);
     const parsed = parseNewGrader(body, emails, teamNames);
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
     const { name, email, teams } = parsed.grader;
+
+    // Someone removed earlier this round comes back as an added-later grader,
+    // keeping the work they finished
+    const returning = rows.find((r) => r.removed && (r.email as string).toLowerCase() === email);
+    if (returning) {
+      await db.batch(
+        [
+          { sql: `UPDATE graders SET name = ?, removed = 0, manual_only = 1 WHERE id = ?`, args: [name, returning.id as number] },
+          { sql: `DELETE FROM grader_teams WHERE grader_id = ?`, args: [returning.id as number] },
+          ...teams.map((team) => ({ sql: `INSERT INTO grader_teams (grader_id, team) VALUES (?, ?)`, args: [returning.id as number, team] })),
+        ],
+        'write',
+      );
+      return NextResponse.json({ success: true, name, email, teams });
+    }
 
     // The grader and their teams together, so a grader never exists without a team
     await db.batch(

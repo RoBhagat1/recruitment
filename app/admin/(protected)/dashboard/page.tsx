@@ -10,8 +10,16 @@ import ProgressBar from '@/components/ui/ProgressBar';
 import StatusBanner from '@/components/StatusBanner';
 import { CoffeeChatList } from '@/components/CoffeeChats';
 import type { CoffeeChat } from '@/lib/db';
+import { behindStatus } from '@/lib/removeGrader';
 
-interface GraderProgress { id: number; name: string; email: string; total: number; completed: number }
+/** "today", "yesterday", "3 days ago" for a Unix-seconds time */
+function ago(sec: number | null | undefined): string {
+  if (sec == null) return 'not started';
+  const days = Math.floor((Date.now() / 1000 - sec) / 86400);
+  return days <= 0 ? 'last graded today' : days === 1 ? 'last graded yesterday' : `last graded ${days} days ago`;
+}
+
+interface GraderProgress { id: number; name: string; email: string; total: number; completed: number; removed?: boolean; lastGraded?: number | null }
 interface AssignmentData { assignmentId: number; graderId: number; graderName: string; team: string; status: string; scores: Record<string, number>; total: number | null; comment: string | null }
 interface ApplicationData {
   id: number; rowIndex: number; fields: Record<string, string>;
@@ -39,6 +47,7 @@ interface DashboardData {
 export default function AdminDashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState('');
+  const [copiedEmails, setCopiedEmails] = useState(false);
   const [sortBy, setSortBy] = useState<'rowIndex' | 'average'>('rowIndex');
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [topN, setTopN] = useState('');
@@ -300,12 +309,31 @@ export default function AdminDashboardPage() {
         <Card className="p-6">
           <h2 className="font-semibold text-gray-800 mb-4">Overall Progress</h2>
           <ProgressBar value={data.progress.completed} max={data.progress.total} label="Assignments completed" />
+          {(() => {
+            const left = data.graders.filter((g) => !g.removed && g.completed < g.total);
+            return left.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <p className="text-sm text-gray-600">{left.length} grader{left.length === 1 ? '' : 's'} still have applications to grade.</p>
+                <Button variant="secondary" className="text-xs py-1 px-3" onClick={async () => {
+                  try { await navigator.clipboard.writeText(left.map((g) => g.email).join(', ')); setCopiedEmails(true); setTimeout(() => setCopiedEmails(false), 2000); } catch { /* clipboard blocked */ }
+                }}>{copiedEmails ? 'Copied' : 'Copy their emails'}</Button>
+              </div>
+            );
+          })()}
+          {/* Most behind first: "Behind" = work left and below the group's average */}
           <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
-            {data.graders.map((g) => (
-              <div key={g.id} className="text-center p-3 bg-gray-50 rounded-lg">
+            {behindStatus(data.graders.filter((g) => !g.removed)).concat(behindStatus(data.graders.filter((g) => g.removed))).map((g) => (
+              <div key={g.id} className={`text-center p-3 rounded-lg ${g.behind ? 'bg-red-50 border border-red-200' : 'bg-gray-50'}`}>
                 <p className="font-medium text-sm text-gray-800 truncate">{g.name}</p>
                 <p className="text-2xl font-bold text-indigo-600 mt-1">{g.completed}<span className="text-sm text-gray-400">/{g.total}</span></p>
-                <p className="text-xs text-gray-500">completed</p>
+                <p className="text-xs text-gray-500">{g.total > 0 ? `${g.pct}% done` : 'no applications'}</p>
+                {g.removed ? (
+                  <p className="text-xs text-gray-400 mt-1">Removed</p>
+                ) : (
+                  <p className={`text-xs mt-1 ${g.behind ? 'text-red-700 font-medium' : 'text-gray-400'}`}>
+                    {g.behind ? 'Behind · ' : ''}{g.total > 0 && g.completed === g.total ? 'all done' : ago(g.lastGraded)}
+                  </p>
+                )}
               </div>
             ))}
           </div>
