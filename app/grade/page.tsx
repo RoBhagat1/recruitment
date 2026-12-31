@@ -94,15 +94,13 @@ export default function GraderHomePage() {
                 <span className="text-sm text-gray-700">Application #{a.rowIndex + 1}{a.team ? <span className="text-gray-500"> · {a.team}</span> : null}</span>
                 <div className="flex items-center gap-2">
                   <Badge label={a.status === 'completed' ? 'Done' : 'Pending'} color={a.status === 'completed' ? 'green' : 'yellow'} />
-                  {a.status === 'pending' && (
-                    <Button
-                      variant="ghost"
-                      className="text-xs py-1 px-2"
-                      onClick={() => router.push(`/grade/${a.applicationId}`)}
-                    >
-                      Grade →
-                    </Button>
-                  )}
+                  <Button
+                    variant="ghost"
+                    className="text-xs py-1 px-2"
+                    onClick={() => router.push(`/grade/${a.applicationId}`)}
+                  >
+                    {a.status === 'pending' ? 'Grade →' : 'View'}
+                  </Button>
                 </div>
               </div>
             ))}

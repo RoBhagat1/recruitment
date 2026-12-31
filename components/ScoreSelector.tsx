@@ -21,7 +21,7 @@ export default function ScoreSelector({ value, onChange, disabled }: Props) {
               ? 'bg-uma-rust border-uma-rust text-white'
               : 'bg-white border-gray-300 text-gray-700 hover:border-uma-rust hover:text-uma-rust'
             }
-            ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+            ${disabled ? `cursor-default ${value === n ? '' : 'opacity-50'}` : 'cursor-pointer'}
           `}
         >
           {n}

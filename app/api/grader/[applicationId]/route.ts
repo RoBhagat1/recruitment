@@ -2,7 +2,7 @@ export const runtime = 'nodejs';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { withoutHidden, forGraders } from '@/lib/hiddenFields';
-import { teamsOf, allScoreFields } from '@/lib/teams';
+import { teamsOf, otherTeamsQuestions } from '@/lib/teams';
 import { initDb, getDb, getConfig, getCoffeeChats } from '@/lib/db';
 import { getGraderForRequest, getRequestSession, unauthorized, notFound } from '@/lib/auth';
 
@@ -23,7 +23,7 @@ export async function GET(
 
     // Verify this grader is assigned to this application
     const asgn = await db.execute({
-      sql: `SELECT id, comment, team FROM assignments WHERE grader_id = ? AND application_id = ?`,
+      sql: `SELECT id, comment, team, status FROM assignments WHERE grader_id = ? AND application_id = ?`,
       args: [grader.id, appId],
     });
     if (asgn.rows.length === 0) return notFound('Assignment not found');
@@ -76,14 +76,14 @@ export async function GET(
 
     const config = await getConfig();
 
-    // This grader's team decides what they score; other teams' questions are
-    // not shown, even as context
+    // This grader's team decides what they score; other teams' questions
+    // (their whole block, scored or not) are not shown, even as context
     const teams = config ? teamsOf(config) : [];
     const teamName = (asgn.rows[0].team as string) ?? '';
     const team = teams.find((t) => t.name === teamName) ?? teams[0] ?? { name: '', column: null, scoreFields: [] };
-    const otherTeamsQuestions = allScoreFields(teams).filter((f) => !team.scoreFields.includes(f));
+    const otherTeams = otherTeamsQuestions(config?.csv_headers ?? [], teams, team.name);
     const visibleHeaders = (config?.csv_headers ?? []).filter(
-      (h) => !(config?.hidden_fields ?? []).includes(h) && !otherTeamsQuestions.includes(h)
+      (h) => !(config?.hidden_fields ?? []).includes(h) && !otherTeams.includes(h)
     );
 
     return NextResponse.json({
@@ -94,6 +94,9 @@ export async function GET(
       fields: withoutHidden(fields, visibleHeaders, []),
       existingScores,
       existingComment,
+      // A finished application opens read-only; it can be edited while the round is open
+      completed: asgn.rows[0].status === 'completed',
+      roundOpen: config?.status === 'active',
       graderProgress,
       csvHeaders: visibleHeaders,
       team: team.name,

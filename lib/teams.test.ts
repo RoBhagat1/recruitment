@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectTeams, appliesTo, teamsOf, parseTeams, IMPLICIT_TEAM } from './teams.ts';
+import { detectTeams, appliesTo, teamsOf, parseTeams, IMPLICIT_TEAM, otherTeamsQuestions, questionBlocks } from './teams.ts';
 
 // The real UMA Fall 2026 application's column headers (question text only)
 const UMA = [
@@ -98,4 +98,113 @@ test('team names that clash with object internals are refused', () => {
   for (const name of ['__proto__', 'constructor', 'prototype']) {
     assert.equal(parseTeams([{ name, column: 'S?', scoreFields: ['Why'], graderEmails: ['a@x.edu', 'b@x.edu'] }], ['Why', 'S?'], ['a@x.edu', 'b@x.edu']).ok, false);
   }
+});
+
+test('otherTeamsQuestions hides every other team\'s whole block, scored or not', () => {
+  const blocks = detectTeams(UMA);
+  const block = (n: string) => blocks.find((b) => b.name === n)!.questions;
+  // Strategy scores only 1) and 3); Design scores only its 3)
+  const teams = [
+    { name: 'Strategy', column: 'Are you applying to Strategy?', scoreFields: [block('Strategy')[0], block('Strategy')[2]] },
+    { name: 'Events', column: 'Are you applying to Events?', scoreFields: block('Events') },
+    { name: 'Design', column: 'Are you applying to Design?', scoreFields: [block('Design')[2]] },
+  ];
+  const hidden = otherTeamsQuestions(UMA, teams, 'Strategy');
+  for (const q of [...block('Events'), ...block('Design')]) assert.ok(hidden.includes(q), q.slice(0, 40));
+  // Strategy's own unscored 2) stays visible to Strategy graders
+  for (const q of block('Strategy')) assert.ok(!hidden.includes(q));
+  // Shared questions and Yes/No columns stay
+  for (const q of ['Full Name', 'Why UMA & What do you hope to gain from being a part of UMA? (Max 200 words)', 'Are you applying to Design?']) {
+    assert.ok(!hidden.includes(q), q);
+  }
+  // Design graders don't see Strategy's unscored 2)
+  assert.ok(otherTeamsQuestions(UMA, teams, 'Design').includes(block('Strategy')[1]));
+});
+
+test('otherTeamsQuestions: a column one team scores and another shares is never hidden from the scorer', () => {
+  const teams = [
+    { name: 'Strategy', column: 'Are you applying to Strategy?', scoreFields: ['Why UMA & What do you hope to gain from being a part of UMA? (Max 200 words)'] },
+    { name: 'Design', column: 'Are you applying to Design?', scoreFields: ['Why UMA & What do you hope to gain from being a part of UMA? (Max 200 words)'] },
+  ];
+  assert.ok(!otherTeamsQuestions(UMA, teams, 'Strategy').includes('Why UMA & What do you hope to gain from being a part of UMA? (Max 200 words)'));
+});
+
+test('otherTeamsQuestions: the implicit team hides nothing', () => {
+  assert.deepEqual(otherTeamsQuestions(UMA, [IMPLICIT_TEAM(['Full Name'])], ''), []);
+});
+
+test('otherTeamsQuestions: another team\'s questions stay hidden even if its "1)" mentions my team\'s name', () => {
+  const H = ['Are you applying to Strategy?', 'Are you applying to Events?', '1) Strategy Team: why?', '2) s2', '1) Events Team: your event strategy', '2) e2'];
+  const teams = [
+    { name: 'Strategy', column: H[0], scoreFields: ['1) Strategy Team: why?'] },
+    { name: 'Events', column: H[1], scoreFields: ['1) Events Team: your event strategy', '2) e2'] },
+  ];
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Strategy'), ['1) Events Team: your event strategy', '2) e2']);
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Events'), ['1) Strategy Team: why?', '2) s2']);
+});
+
+test('otherTeamsQuestions: an essay like "Why are you applying to UMA?" is not mistaken for a team', () => {
+  const H = ['Why are you applying to UMA?', 'Are you applying to Strategy?', 'Are you applying to Design?',
+    '1) Interest in the UMA Strategy Team', '2) s2', '1) Interest in the UMA Design Team', '2) d2'];
+  const teams = [
+    { name: 'Strategy', column: H[1], scoreFields: [H[3]] },
+    { name: 'Design', column: H[2], scoreFields: [H[5]] },
+  ];
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Strategy'), [H[5], H[6]]);
+  assert.ok(!otherTeamsQuestions(H, teams, 'Strategy').includes(H[0]));
+});
+
+test('otherTeamsQuestions: a team renamed in setup still has its block found by its column', () => {
+  const H = ['Are you applying to Strategy?', 'Are you applying to Design?', '1) Strategy Team: why?', '2) s2', '1) Design Team: why?', '2) d2'];
+  const teams = [
+    { name: 'Strat', column: H[0], scoreFields: [H[2]] },
+    { name: 'Creative', column: H[1], scoreFields: [H[4]] },
+  ];
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Strat'), [H[4], H[5]]);
+});
+
+test('questionBlocks: a longer team name wins over one inside it', () => {
+  const H = ['1) Why the UMA Design Team?', '2) d2', '1) Why the UMA Product Design Team?', '2) pd2'];
+  const b = questionBlocks(H, ['Design', 'Product Design']);
+  assert.deepEqual(b['Design'], [H[0], H[1]]);
+  assert.deepEqual(b['Product Design'], [H[2], H[3]]);
+});
+
+test('questionBlocks: names ending in punctuation, and line breaks inside a name', () => {
+  const H = ['1) Why Events (Spring) team?', '2) e2', '1) Why the Social\nMedia Team?', '2) sm2'];
+  const b = questionBlocks(H, ['Events (Spring)', 'Social Media']);
+  assert.deepEqual(b['Events (Spring)'], [H[0], H[1]]);
+  assert.deepEqual(b['Social Media'], [H[2], H[3]]);
+});
+
+test('otherTeamsQuestions: block found by the team name when the Yes/No column words it differently', () => {
+  const H = ['Are you applying to Strategy?', 'Are you applying to the UMA Design team?', '1) Strategy Team: why?', '2) s2', '1) Why the Design team?', '2) d2'];
+  const teams = [
+    { name: 'Strategy', column: H[0], scoreFields: [H[2]] },
+    { name: 'Design', column: H[1], scoreFields: [H[4]] },
+  ];
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Strategy'), [H[4], H[5]]);
+});
+
+test('questionBlocks: a team\'s own name beats another team\'s alias', () => {
+  const H = ['1) Why the Strategy Team?', '2) s2', '1) Why the Events Team?', '2) e2'];
+  const b = questionBlocks(H, ['Strategy', 'Events'], { Strategy: ['Events'], Events: ['Strategy'] });
+  assert.deepEqual(b['Strategy'], [H[0], H[1]]);
+  assert.deepEqual(b['Events'], [H[2], H[3]]);
+});
+
+test('questionBlocks: no lookbehind in the patterns (older Safari)', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('./teams.ts', import.meta.url), 'utf8');
+  assert.ok(!src.includes('(?<'));
+});
+
+test('otherTeamsQuestions: "Product Design" keeps its block when its column says "the UMA Product Design team"', () => {
+  const H = ['Are you applying to Design?', 'Are you applying to the UMA Product Design team?',
+    '1) Why the Design Team?', '2) d2', '1) Why the Product Design Team?', '2) pd2'];
+  const teams = [
+    { name: 'Design', column: H[0], scoreFields: [H[2]] },
+    { name: 'Product Design', column: H[1], scoreFields: [H[4]] },
+  ];
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Design'), [H[4], H[5]]);
+  assert.deepEqual(otherTeamsQuestions(H, teams, 'Product Design'), [H[2], H[3]]);
 });
