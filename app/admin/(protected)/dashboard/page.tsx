@@ -276,12 +276,12 @@ export default function AdminDashboardPage() {
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-6xl mx-auto py-10 px-4 space-y-6">
         {refreshError && <StatusBanner message={refreshError} type="error" />}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-3xl font-light tracking-tight text-uma-rust">Admin Dashboard</h1>
             <p className="text-gray-500 text-sm mt-1">Monitor grading progress and finalize results</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center sm:items-stretch gap-2">
             {data.status === 'setup' ? (
               <Button onClick={() => router.push('/setup')}>Set up a round →</Button>
             ) : (
@@ -435,7 +435,7 @@ export default function AdminDashboardPage() {
             </div>
           </div>
           {hasTeams && (
-            <div role="tablist" aria-label="Team" className="flex gap-2 px-4 pt-3">
+            <div role="tablist" aria-label="Team" className="flex flex-wrap gap-2 px-4 pt-3">
               {[{ name: '', label: 'All' }, ...data.teams.map((t) => ({ name: t.name, label: t.name }))].map((t) => (
                 <button key={t.name} role="tab" aria-selected={team === t.name} onClick={() => setTeamTab(t.name)}
                   className={`rounded-full px-3 py-1 text-sm border cursor-pointer ${team === t.name ? 'bg-uma-rust text-white border-uma-rust' : 'border-gray-300 text-gray-600 hover:text-gray-900'}`}>
@@ -449,10 +449,11 @@ export default function AdminDashboardPage() {
               <div key={app.id}>
                 <button
                   onClick={() => toggleExpand(app.id)}
-                  className="w-full flex items-center gap-4 p-4 hover:bg-gray-50 text-left transition-colors"
+                  className="w-full flex flex-wrap sm:flex-nowrap items-center gap-x-4 gap-y-2 p-4 hover:bg-gray-50 text-left transition-colors"
                 >
                   <span className="text-xs text-gray-400 w-8">#{app.rowIndex + 1}</span>
-                  <span className="flex-1 text-sm text-gray-700 truncate">
+                  {/* On phones the name gets its own line and the badges wrap under it */}
+                  <span className="flex-1 min-w-[60%] sm:min-w-0 text-sm text-gray-700 truncate">
                     {applicantLabel(data.csvHeaders, app.fields, app.rowIndex)}
                   </span>
                   {hasTeams && !team && (app.teams.length === 0
